@@ -1,0 +1,556 @@
+:root {
+  --sa-t: 0px;
+  --sa-r: 0px;
+  --sa-b: 0px;
+  --sa-l: 0px;
+  --night: #1b1f4a;
+  --night-2: #2b2f6e;
+  --ink: #fff8ec;
+  --gold: #ffd36b;
+  --sun: #ff8a5b;
+  --card: rgba(20, 22, 60, 0.82);
+  --lane-h: 25dvh;
+  font-family:
+    "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic",
+    sans-serif;
+  color: var(--ink);
+  -webkit-tap-highlight-color: transparent;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--night);
+  overscroll-behavior: none;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+#game {
+  position: fixed;
+  inset: 0;
+}
+
+#game canvas {
+  display: block;
+  image-rendering: pixelated;
+}
+
+/* ---------- 소원 레인 (위쪽 25%) ---------- */
+#lane {
+  position: fixed;
+  top: 0;
+  /* 왼쪽은 일시정지 버튼, 오른쪽은 프레임워크 X 버튼·남은 거리 자리를 비운다 */
+  left: calc(var(--sa-l) + 64px);
+  right: calc(var(--sa-r) + 150px);
+  height: var(--lane-h);
+  padding-top: calc(var(--sa-t) + 6px);
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 10;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
+}
+
+#lane.paused .wish-card {
+  opacity: 0.7;
+}
+
+.lane-row {
+  position: relative;
+  height: calc((var(--lane-h) - var(--sa-t) - 10px) / 2);
+  max-height: 46px;
+}
+
+.wish-card {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  max-height: 90%;
+  padding: 0 12px 0 4px;
+  border-radius: 17px;
+  background: var(--card);
+  border: 1.5px solid rgba(255, 255, 255, 0.25);
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 1;
+  pointer-events: auto;
+  will-change: transform;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+.wish-card.seed {
+  border-color: rgba(255, 211, 107, 0.55);
+  background: rgba(46, 36, 80, 0.82);
+}
+
+.wish-card.mine {
+  border-color: var(--sun);
+  background: rgba(120, 50, 70, 0.88);
+}
+
+.wish-card .face {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background-color: rgba(255, 255, 255, 0.12);
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+
+.wish-card .nick {
+  color: var(--gold);
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.wish-card.seed .nick::before {
+  content: "✦ ";
+}
+
+/* 레인을 탭하면 뜨는 카드 상세 */
+.card-detail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.card-detail .wish-card {
+  position: static;
+  transform: none;
+  height: 48px;
+  font-size: 17px;
+  padding: 0 18px 0 6px;
+  border-radius: 24px;
+}
+
+.card-detail .wish-card .face {
+  width: 40px;
+  height: 40px;
+}
+
+/* ---------- HUD ---------- */
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 20;
+}
+
+#hud[hidden],
+#controls[hidden] {
+  display: none;
+}
+
+.hud-btn {
+  position: absolute;
+  top: calc(var(--sa-t) + 8px);
+  left: calc(var(--sa-l) + 12px);
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  background: rgba(20, 22, 60, 0.6);
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+}
+
+.pause-icon {
+  width: 14px;
+  height: 16px;
+  border-left: 5px solid var(--ink);
+  border-right: 5px solid var(--ink);
+}
+
+/* 남은 거리: 프레임워크 X 버튼(오른쪽 위) 아래에 둔다 */
+#distance {
+  position: absolute;
+  top: calc(var(--sa-t) + 62px);
+  right: calc(var(--sa-r) + 12px);
+  padding: 6px 12px;
+  border-radius: 14px;
+  background: rgba(20, 22, 60, 0.6);
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+#distance b {
+  color: var(--gold);
+}
+
+/* ---------- 조작 버튼 ---------- */
+#controls {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 15;
+}
+
+.ctrl-left {
+  position: absolute;
+  left: calc(var(--sa-l) + 18px);
+  bottom: calc(var(--sa-b) + 14px);
+  display: flex;
+  gap: 14px;
+}
+
+.ctrl {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.55);
+  background: rgba(20, 22, 60, 0.45);
+  font-size: 24px;
+  pointer-events: auto;
+  touch-action: none;
+  display: grid;
+  place-items: center;
+  -webkit-touch-callout: none;
+}
+
+.ctrl.down {
+  background: rgba(255, 211, 107, 0.45);
+  transform: scale(0.94);
+}
+
+.ctrl-jump {
+  position: absolute;
+  right: calc(var(--sa-r) + 22px);
+  bottom: calc(var(--sa-b) + 18px);
+  width: 92px;
+  height: 92px;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+/* ---------- 화면(입력, 결과, 일시정지, 확인) ---------- */
+#screens {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+}
+
+.screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* 오른쪽 위 프레임워크 X 버튼과 겹치지 않게 좌우를 넉넉히 비운다 */
+  padding: calc(var(--sa-t) + 12px) calc(var(--sa-r) + 64px) calc(var(--sa-b) + 12px) calc(var(--sa-l) + 64px);
+  pointer-events: auto;
+  animation: fade-in 0.25s ease;
+}
+
+.screen.backdrop {
+  background:
+    radial-gradient(ellipse at 85% 110%, rgba(255, 138, 91, 0.35), transparent 55%),
+    linear-gradient(180deg, #11143a 0%, #1f2463 60%, #3a2f73 100%);
+}
+
+.screen.dim {
+  background: rgba(8, 10, 30, 0.6);
+}
+
+/* 키보드가 올라와 보이는 높이가 줄면 위쪽에 붙인다 */
+.screen.keyboard {
+  align-items: flex-start;
+}
+
+.panel {
+  width: min(560px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  padding: 18px 22px;
+  border-radius: 20px;
+  background: rgba(16, 18, 52, 0.85);
+  border: 2px solid rgba(255, 255, 255, 0.15);
+  text-align: center;
+}
+
+.panel.wide {
+  width: min(760px, 100%);
+}
+
+.title {
+  margin: 0 0 4px;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.title .sun {
+  color: var(--sun);
+}
+
+.sub {
+  margin: 0 0 14px;
+  font-size: 14px;
+  opacity: 0.8;
+}
+
+.field {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0 auto;
+  max-width: 420px;
+}
+
+.field input {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
+  font-size: 18px;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.field input:focus {
+  border-color: var(--gold);
+}
+
+.count {
+  min-width: 48px;
+  font-size: 13px;
+  opacity: 0.7;
+}
+
+.error {
+  min-height: 20px;
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: #ff9d9d;
+}
+
+.notice {
+  margin: 4px 0 0;
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+.actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  margin-top: 12px;
+}
+
+.btn {
+  min-width: 120px;
+  height: 48px;
+  padding: 0 20px;
+  border-radius: 14px;
+  border: none;
+  background: var(--gold);
+  color: #2a1d10;
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.btn.secondary {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--ink);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+}
+
+.chars {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+.char {
+  padding: 8px 4px 10px;
+  border-radius: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.05);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.char[aria-pressed="true"] {
+  border-color: var(--gold);
+  background: rgba(255, 211, 107, 0.14);
+}
+
+.char .sprite {
+  width: 80px;
+  height: 80px;
+  background-repeat: no-repeat;
+  background-size: 320px 320px;
+  image-rendering: pixelated;
+}
+
+.char[aria-pressed="true"] .sprite {
+  animation: bob 1s ease-in-out infinite;
+}
+
+.char .name {
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.char .desc {
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.char .meaning {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--gold);
+}
+
+.menu {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: stretch;
+  max-width: 280px;
+  margin: 0 auto;
+}
+
+.result-title {
+  font-size: 22px;
+  font-weight: 800;
+  margin: 0 0 6px;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--sa-b) + 24px);
+  transform: translateX(-50%);
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.75);
+  font-size: 14px;
+  z-index: 60;
+  animation: fade-in 0.2s ease;
+}
+
+.loading {
+  font-size: 14px;
+  opacity: 0.8;
+}
+
+/* 내 소원이 하늘로 올라가는 카드 */
+.rising-card {
+  position: fixed;
+  z-index: 25;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+/* ---------- 세로 화면 안내 ---------- */
+#rotate {
+  display: none;
+}
+
+@media (orientation: portrait) {
+  #rotate {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: grid;
+    place-items: center;
+    background: var(--night);
+    text-align: center;
+  }
+}
+
+.rotate-phone {
+  width: 48px;
+  height: 80px;
+  margin: 0 auto 16px;
+  border: 4px solid var(--ink);
+  border-radius: 10px;
+  animation: rotate-hint 2s ease-in-out infinite;
+}
+
+/* ---------- 개발용 Safe Area 표시 ---------- */
+#safe-debug {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 90;
+}
+
+#safe-debug .inset {
+  position: absolute;
+  inset: var(--sa-t) var(--sa-r) var(--sa-b) var(--sa-l);
+  outline: 2px dashed rgba(0, 255, 160, 0.7);
+}
+
+#safe-debug .xbtn {
+  position: absolute;
+  /* 문서: X = right + 10, Y = top + 5(iOS) / top + 10(Android). 크기는 미확인이라 44px로 가정 */
+  top: calc(var(--sa-t) + 5px);
+  right: calc(var(--sa-r) + 10px);
+  width: 44px;
+  height: 44px;
+  border: 2px solid #ff4d6d;
+  border-radius: 8px;
+  color: #ff4d6d;
+  font: 700 12px/40px sans-serif;
+  text-align: center;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes bob {
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes rotate-hint {
+  0%,
+  20% {
+    transform: rotate(0);
+  }
+  60%,
+  100% {
+    transform: rotate(90deg);
+  }
+}
