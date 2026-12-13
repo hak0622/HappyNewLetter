@@ -1,15 +1,16 @@
 import { getCharacter } from "../data/characters";
 import { SEED_NICKNAME } from "../data/seedWishes";
 import { visibleCheers, type Hill } from "../services/hills";
-import { glowLevel, isPopular } from "../services/sameWish";
-import type { SkyItem } from "../services/skyItems";
+import { glowLevel } from "../services/sameWish";
+import { laneItems, type LaneItem, type SkyItem } from "../services/skyItems";
 import { charSprite, h, toast } from "./dom";
 import { click, mountBase, pushOverlay } from "./screens";
 
 /**
- * 모두의 하늘: 해돋이를 본 소원과 미리 준비한 씨앗 소원이 등불로 떠 있다.
+ * 모두의 소원: 해돋이를 본 소원과 미리 준비한 씨앗 소원이 등불로 떠 있다.
  * 등불을 누르면 소원을 크게 보고, 응원하거나 "같은 소원"을 누를 수 있다.
- * "같은 소원"을 많이 받은 소원은 위쪽 흐름(레인)에 올라가고, 등불이 더 크고 밝게 빛난다. 순위는 매기지 않는다.
+ * 위쪽 흐름(레인)에는 "같은 소원"을 받은 소원이 먼저 오르고, 모자라면 준비한 소원으로 채운다(가짜 숫자는 없다).
+ * "같은 소원"을 많이 받은 소원은 등불이 더 크고 밝게 빛난다. 순위 번호는 매기지 않는다.
  */
 
 export interface SkyActions {
@@ -74,28 +75,30 @@ function applyGlow(b: HTMLElement, count: number): void {
   b.classList.toggle("popular", g > 0);
 }
 
-/** 위쪽 흐름: 많은 사람이 함께 비는 소원 (순서는 섞고 번호는 붙이지 않는다) */
+/** 위쪽 흐름: 함께 비는 소원 (번호는 붙이지 않는다) */
 function buildLane(items: SkyItem[], actions: SkyActions): HTMLElement | null {
-  const popular = items.filter((it) => !it.mine && isPopular(actions.sameCount(it.id)));
-  if (popular.length === 0) return null;
-  const card = (it: SkyItem) => {
+  const lane = laneItems(items, actions.sameCount);
+  if (lane.length === 0) return null;
+  const card = ({ item: it, same }: LaneItem) => {
     const c = h(
       "button",
       { class: "lane-card", type: "button" },
       h("span", { class: "char-still" }, charSprite(it.character, 34)),
       h("span", { class: "lane-wish", textContent: it.wish }),
-      h("span", { class: "lane-same", textContent: `♥ ${actions.sameCount(it.id)}` }),
+      same > 0
+        ? h("span", { class: "lane-same", textContent: `♥ ${same}` })
+        : h("span", { class: "lane-seed", textContent: "준비한 소원" }),
     );
     c.onclick = click(() => showDetail(it, actions, () => {}));
     return c;
   };
   // 끊김 없이 돌도록 같은 줄을 두 번 이어 붙이고 절반만큼 흘려보낸다
-  const track = h("div", { class: "lane-track" }, ...popular.map(card), ...popular.map(card));
-  track.style.animationDuration = `${Math.max(16, popular.length * 5)}s`;
+  const track = h("div", { class: "lane-track" }, ...lane.map(card), ...lane.map(card));
+  track.style.animationDuration = `${Math.max(16, lane.length * 5)}s`;
   return h(
     "section",
     { class: "sky-lane" },
-    h("p", { class: "lane-title", textContent: "많은 사람이 함께 비는 소원" }),
+    h("p", { class: "lane-title", textContent: "함께 비는 소원" }),
     h("div", { class: "lane-window" }, track),
   );
 }

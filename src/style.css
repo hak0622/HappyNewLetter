@@ -1098,6 +1098,15 @@ button {
   font-size: 12px;
 }
 
+.lane-seed {
+  padding: 2px 6px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(243, 238, 221, 0.7);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
 @keyframes lane {
   to {
     transform: translateX(-50%);
