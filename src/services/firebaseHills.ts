@@ -47,6 +47,8 @@ const CACHE_MS = 5 * 60_000;
 const KEEP_MS = 60_000;
 /** 언덕을 처음 불러올 때 이 시간 안에 답이 없으면 연결 실패로 본다 */
 const GET_TIMEOUT_MS = 12_000;
+/** 같은 소원 개수는 덤이라 오래 기다리지 않는다 */
+const SAME_TIMEOUT_MS = 4_000;
 /** Firestore "in" 조건에 한 번에 넣을 수 있는 개수 */
 const IN_MAX = 30;
 
@@ -376,7 +378,7 @@ export class FirebaseHillStore implements HillStore {
   async listSky(): Promise<Hill[]> {
     const reported = await this.reportedIds();
     if (!this.sky || Date.now() - this.sky.at > CACHE_MS) {
-      const snap = await getDocs(query(collection(this.db, "sky"), orderBy("sunriseSeenAt", "desc"), limit(SKY_LIMIT)));
+      const snap = await withTimeout(getDocs(query(collection(this.db, "sky"), orderBy("sunriseSeenAt", "desc"), limit(SKY_LIMIT))), GET_TIMEOUT_MS);
       const list = snap.docs
         .filter((s) => (s.data().reportCount ?? 0) < REPORT_HIDE)
         .map((s): Hill => {
@@ -437,7 +439,12 @@ export class FirebaseHillStore implements HillStore {
       });
       const chunks: string[][] = [];
       for (let i = 0; i < stale.length; i += IN_MAX) chunks.push(stale.slice(i, i + IN_MAX));
-      const snaps = await Promise.all(chunks.map((c) => getDocs(query(collection(this.db, "same"), where(documentId(), "in", c)))));
+      // 같은 소원 개수는 없어도 화면은 열 수 있다 → 늦으면 기다리지 않고 0개로 둔다 (다음에 다시 읽는다)
+      const snaps = await withTimeout(
+        Promise.all(chunks.map((c) => getDocs(query(collection(this.db, "same"), where(documentId(), "in", c))))),
+        SAME_TIMEOUT_MS,
+      ).catch(() => null);
+      if (!snaps) return Object.fromEntries((ids ?? []).map((id) => [id, this.same.get(id)?.count ?? 0]));
       // 문서가 없는 소원은 0개 (읽기 비용 없음)
       for (const id of stale) this.same.set(id, { at: now, count: 0 });
       for (const snap of snaps) snap.forEach((d) => this.same.set(d.id, { at: now, count: Number(d.data().count) || 0 }));

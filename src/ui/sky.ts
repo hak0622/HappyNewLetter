@@ -173,7 +173,7 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
     // 준비한 소원은 받을 주인이 없어서 응원 칸 대신 하트를 권한다
     if (!hl) {
       return cheerBox.replaceChildren(
-        h("p", { class: "seed-note", textContent: "미리 준비한 소원이라 응원을 받을 사람이 없어요. 오른쪽 위 ♡ 같은 소원으로 마음을 보태 주세요" }),
+        h("p", { class: "seed-note", innerHTML: "미리 준비한 소원이라 응원을 받을 사람이 없어요. <br>오른쪽 위 ♡ 같은 소원으로 마음을 보태 주세요." }),
       );
     }
     if (actions.hasCheered(hl.id)) {

@@ -1571,3 +1571,44 @@ button {
     transform: rotate(4deg);
   }
 }
+
+/* 느린 이동 중 로딩 (withLoading). 바로 덮어 두 번 누르기를 막고, 0.3초 뒤에 보인다 */
+.loading-cover {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  background: rgba(14, 16, 44, 0.78);
+  color: #f3eedd;
+  font-size: 15px;
+  font-weight: 600;
+  opacity: 0;
+  animation: loading-in 0.2s ease 0.3s forwards;
+}
+.loading-lantern {
+  width: 30px;
+  height: 94px;
+  background: url(/assets/cheer_lantern.png) center / contain no-repeat;
+  filter: drop-shadow(0 0 14px rgba(255, 196, 110, 0.85));
+  transform-origin: 50% 0;
+  animation: boot-sway 2.4s ease-in-out infinite;
+}
+.loading-dots::after {
+  content: "";
+  animation: boot-dots 1.2s steps(4) infinite;
+}
+@keyframes loading-in {
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading-lantern,
+  .loading-dots::after {
+    animation: none;
+  }
+}

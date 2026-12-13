@@ -11,6 +11,8 @@ import {
   confirmDialog,
   hasOverlay,
   setBootText,
+  isLoading,
+  withLoading,
   showCharacterSelect,
   showGoalSelect,
   showNickname,
@@ -242,26 +244,37 @@ function sameCount(id: string): number {
   return demoSameCount(id, devFlag("demo")) + (sameCounts[id] ?? 0);
 }
 
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
 async function goSky(back: () => void): Promise<void> {
-  let list: Hill[];
-  try {
-    list = await hills.listSky();
-  } catch {
-    toast("모두의 소원을 불러오지 못했어요. 잠시 후 다시 시도해 주세요");
-    return;
-  }
+  const loaded = await withLoading("모두의 소원을 불러오고 있어요", async () => {
+    let list: Hill[];
+    try {
+      list = await hills.listSky();
+    } catch {
+      toast("모두의 소원을 불러오지 못했어요. 잠시 후 다시 시도해 주세요");
+      return null;
+    }
+    const items = buildSkyItems(list, myKey);
+    // 같은 소원 개수는 화면에 띄울 소원 것만 읽는다
+    const counts = await hills.sameCounts(items.map((it) => it.id)).catch(() => ({}));
+    return { items, counts };
+  });
+  if (!loaded) return;
+  const { items } = loaded;
+  sameCounts = loaded.counts;
   skyBack = back;
   stage = "sky";
   stopWatch();
   view = null;
-  const items = buildSkyItems(list, myKey);
-  // 같은 소원 개수는 화면에 띄울 소원 것만 읽는다
-  sameCounts = await hills.sameCounts(items.map((it) => it.id)).catch(() => ({}));
   showSky(items, {
     back: () => skyBack(),
     visit: async (hl) => {
-      // 모두의 소원 목록은 몇 분 전 것일 수 있다 → 방금 단 응원까지 보이게 새로 읽는다
-      const fresh = (await hills.get(hl.id).catch(() => null)) ?? hl;
+      // 모두의 소원 목록은 몇 분 전 것일 수 있다 → 방금 단 응원까지 보이게 새로 읽는다.
+      // 3초 넘게 걸리면 목록의 값으로 먼저 열고, 바뀐 것은 언덕 화면의 실시간 구독이 채운다
+      const fresh = await withLoading("언덕으로 가는 중", () =>
+        Promise.race([hills.get(hl.id).catch(() => null), wait(3000).then(() => null)]),
+      ).then((v) => v ?? hl);
       // 언덕에서 돌아오면 원래 모두의 소원 (그 화면의 돌아갈 곳도 그대로)
       openHill(fresh, fresh.ownerKey === myKey ? "owner" : "friend", () => void goSky(back));
     },
@@ -306,7 +319,7 @@ async function goSky(back: () => void): Promise<void> {
 /* ---------- 처음 들어왔을 때 ---------- */
 async function goHome(): Promise<void> {
   const mineId = prefs().myHillId;
-  const mine = mineId ? await hills.get(mineId) : null;
+  const mine = mineId ? await withLoading("내 언덕으로 가는 중", () => hills.get(mineId)) : null;
   if (mine && mine.ownerKey === myKey) openHill(mine, "owner");
   else if (!prefs().welcomed) goWelcome();
   else goCharacter();
@@ -335,6 +348,7 @@ async function requestExit(): Promise<void> {
 }
 
 function onBack(): void {
+  if (isLoading()) return;
   if (hasOverlay()) {
     closeTopOverlay();
     return;
@@ -380,8 +394,12 @@ void (async () => {
   void platform.setPortrait();
   if (params.has("hill")) setBootText("친구의 해돋이 언덕을 불러오고 있어요");
   try {
+    const t0 = performance.now();
     myKey = await initStore();
+    const t1 = performance.now();
     await route();
+    // 토스 앱의 웹 디버그 툴즈(Log 탭)에서 시작이 얼마나 걸렸는지 볼 수 있게 남긴다
+    console.info(`[시작] 로그인 ${Math.round(t1 - t0)}ms, 첫 화면 ${Math.round(performance.now() - t1)}ms`);
   } catch (e) {
     console.error(e);
     showNotFound(() => location.reload(), { title: "연결하지 못했어요", body: "인터넷 연결을 확인하고 다시 시도해 주세요", button: "다시 시도" });

@@ -369,6 +369,44 @@ export function confirmDialog(opts: { title: string; ok: string; cancel: string 
 }
 
 
+/* ---------- 느린 이동 중 로딩 ---------- */
+let loadingEl: HTMLElement | null = null;
+let loadingCount = 0;
+
+/** 로딩 중인지 (이때는 뒤로가기도 무시한다) */
+export function isLoading(): boolean {
+  return loadingCount > 0;
+}
+
+/**
+ * 서버에서 읽어 오는 동안 화면을 덮는다.
+ * 바로 덮어서 두 번 누르지 못하게 하고, 0.3초가 넘게 걸릴 때만 등불과 문구가 보인다.
+ * 처음 켜질 때의 로딩(#boot)이 아직 있으면 그대로 둔다
+ */
+export async function withLoading<T>(text: string, task: () => Promise<T>): Promise<T> {
+  if (document.getElementById("boot")) return task();
+  if (loadingCount++ === 0) {
+    loadingEl = h(
+      "div",
+      { class: "loading-cover", role: "status" },
+      h("div", { class: "loading-lantern" }),
+      h("div", {}, h("span", { textContent: text }), h("span", { class: "loading-dots" })),
+    );
+    document.body.append(loadingEl);
+  }
+  const started = performance.now();
+  try {
+    return await task();
+  } finally {
+    // 토스 앱의 웹 디버그 툴즈(Log 탭)에서 얼마나 걸렸는지 볼 수 있게 남긴다
+    console.info(`[로딩] ${text}: ${Math.round(performance.now() - started)}ms`);
+    if (--loadingCount === 0) {
+      loadingEl?.remove();
+      loadingEl = null;
+    }
+  }
+}
+
 /** 처음 화면 대신 잠깐 보여 주는 로딩 (index.html의 #boot 문구만 바꾼다) */
 export function setBootText(text: string): void {
   const t = document.getElementById("boot-text");
