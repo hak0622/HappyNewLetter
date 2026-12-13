@@ -89,3 +89,21 @@ describe("checkCheer", () => {
     expect(checkCheer("카톡 주세요").ok).toBe(false);
   });
 });
+
+describe("비밀 열쇠로 내 언덕 되찾기 (흉내 서버)", () => {
+  it("만든 기기는 로그인 정보가 바뀌어도 주인을 되찾는다", async () => {
+    mem.clear();
+    const store = new LocalHillStore();
+    const hill = await store.create({ ownerKey: "old-me", nickname: "해달", character: "beom", wish: "합격", goal: 5 });
+    const back = await store.claim(hill.id, "new-me");
+    expect(back?.ownerKey).toBe("new-me");
+  });
+  it("열쇠가 없는 기기는 되찾지 못한다", async () => {
+    mem.clear();
+    const store = new LocalHillStore();
+    const hill = await store.create({ ownerKey: "owner", nickname: "해달", character: "beom", wish: "합격", goal: 5 });
+    mem.delete("ownerKeys"); // 다른 기기 (열쇠 없음)
+    expect(await store.claim(hill.id, "thief")).toBeNull();
+    expect((await store.get(hill.id))?.ownerKey).toBe("owner");
+  });
+});

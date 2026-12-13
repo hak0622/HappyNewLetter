@@ -10,6 +10,8 @@ import {
   orderBy,
   query,
   serverTimestamp,
+  setDoc,
+  updateDoc,
   where,
   writeBatch,
   type DocumentData,
@@ -19,6 +21,7 @@ import {
 } from "firebase/firestore";
 import { isCharacterId } from "../data/characters";
 import { platform } from "../platform";
+import { addSecret, hasSecret, keepOnly, newSecret, restoreSecrets, secretsOf } from "./ownerKeys";
 import { GOAL_OPTIONS, hasCheered, type Cheer, type Goal, type Hill, type HillStore } from "./hills";
 
 /**
@@ -302,6 +305,10 @@ export class FirebaseHillStore implements HillStore {
       hidden: false,
       sunriseSeen: false,
     });
+    // 비밀 열쇠: 로그인 정보가 지워져도 이 기기에서 주인을 되찾게 (서버에 쓰기 전에 기기에 먼저 둔다)
+    const secret = newSecret();
+    await addSecret(ref.id, secret);
+    batch.set(this.keyRef(ref.id), { secret, by: this.uid() });
     // 인터넷이 끊겨 있으면 쓰기가 끝나지 않고 기다리기만 한다 → 정해진 시간 안에 답이 없으면 실패로 본다
     const done = batch.commit();
     this.pendingCreate = { key, id: ref.id, done };
@@ -352,6 +359,47 @@ export class FirebaseHillStore implements HillStore {
     }
     this.messages.get(hillId)?.delete(me);
     return this.after(hillId);
+  }
+
+  private keyRef(hillId: string) {
+    return doc(this.db, "hills", hillId, "private", "key");
+  }
+
+  async ensureKey(hillId: string): Promise<void> {
+    if (await hasSecret(hillId)) return;
+    const secret = newSecret();
+    await addSecret(hillId, secret);
+    // 이미 열쇠가 있으면(다른 기기에서 만든 경우) 규칙에서 막힌다 → 이 기기 열쇠는 쓸모없지만 해는 없다
+    await withTimeout(setDoc(this.keyRef(hillId), { secret, by: this.uid() }), GET_TIMEOUT_MS).catch(() => {});
+  }
+
+  async claim(hillId: string, myKey: string): Promise<Hill | null> {
+    const secrets = await secretsOf(hillId);
+    if (secrets.length === 0) return null;
+    const next = newSecret();
+    // 새 열쇠를 먼저 기기에 둔다 (서버에 반영된 뒤 앱이 꺼져도 잃지 않게)
+    await addSecret(hillId, next);
+    // 가장 최근 열쇠부터 맞춰 본다
+    for (const proof of [...secrets].reverse()) {
+      const batch = writeBatch(this.db);
+      batch.update(this.hillRef(hillId), { ownerUid: myKey });
+      batch.update(this.keyRef(hillId), { secret: next, proof, by: myKey });
+      try {
+        await withTimeout(batch.commit(), GET_TIMEOUT_MS);
+      } catch (e) {
+        if (isDenied(e)) continue;
+        // 인터넷 문제: 쓰기가 나중에 서버에 갈 수도 있으니 새 열쇠는 남겨 둔다
+        throw e;
+      }
+      await keepOnly(hillId, next);
+      this.messages.delete(hillId); // 이제 주인으로 메시지를 다시 읽는다
+      // 모두의 소원에 올라간 소원이면 거기 주인도 바꾼다 ("내 소원" 표시). 없거나 실패해도 언덕은 이미 내 것
+      await withTimeout(updateDoc(doc(this.db, "sky", hillId), { ownerUid: myKey }), GET_TIMEOUT_MS).catch(() => {});
+      this.sky = undefined;
+      return this.after(hillId);
+    }
+    await restoreSecrets(hillId, secrets);
+    return null;
   }
 
   async markSunriseSeen(hillId: string): Promise<Hill> {

@@ -1,6 +1,7 @@
 import "./style.css";
 import { isCharacterId, type CharacterId } from "./data/characters";
 import { devFlag, launchParams, platform, shouldShowSafeAreaDebug, type Insets } from "./platform";
+import { hasSecret } from "./services/ownerKeys";
 import { hasCheered, type Goal, type Hill } from "./services/hills";
 import { hills, initStore, usingFirebase } from "./services/store";
 import { loadPrefs, prefs, updatePrefs } from "./services/prefs";
@@ -276,7 +277,8 @@ async function goSky(back: () => void): Promise<void> {
         Promise.race([hills.get(hl.id).catch(() => null), wait(3000).then(() => null)]),
       ).then((v) => v ?? hl);
       // 언덕에서 돌아오면 원래 모두의 소원 (그 화면의 돌아갈 곳도 그대로)
-      openHill(fresh, fresh.ownerKey === myKey ? "owner" : "friend", () => void goSky(back));
+      const hill = await asMine(fresh);
+      openHill(hill, hill.ownerKey === myKey ? "owner" : "friend", () => void goSky(back));
     },
     canCheer: () => !!prefs().myHillId && !!nickname,
     hasCheered: (id) => prefs().cheeredIds.includes(id),
@@ -317,10 +319,28 @@ async function goSky(back: () => void): Promise<void> {
 }
 
 /* ---------- 처음 들어왔을 때 ---------- */
+/**
+ * 내가 만든 언덕인데 로그인 정보가 지워져 주인이 아니게 됐으면, 기기에 둔 비밀 열쇠로 주인을 되찾는다.
+ * 열쇠가 없거나 되찾지 못하면 받은 언덕 그대로
+ */
+async function asMine(hill: Hill): Promise<Hill> {
+  if (hill.ownerKey === myKey || !(await hasSecret(hill.id))) return hill;
+  try {
+    return (await withLoading("내 언덕을 다시 불러오고 있어요", () => hills.claim(hill.id, myKey))) ?? hill;
+  } catch (e) {
+    console.error(e);
+    return hill;
+  }
+}
+
 async function goHome(): Promise<void> {
   const mineId = prefs().myHillId;
   const mine = mineId ? await withLoading("내 언덕으로 가는 중", () => hills.get(mineId)) : null;
-  if (mine && mine.ownerKey === myKey) openHill(mine, "owner");
+  const own = mine ? await asMine(mine) : null;
+  if (own && own.ownerKey === myKey) {
+    void hills.ensureKey(own.id); // 열쇠 기능 전에 만든 언덕이면 지금 열쇠를 만들어 둔다
+    openHill(own, "owner");
+  }
   else if (!prefs().welcomed) goWelcome();
   else goCharacter();
 }
@@ -334,7 +354,8 @@ async function route(): Promise<void> {
       showNotFound(() => void makeMine());
       return;
     }
-    openHill(hill, hill.ownerKey === myKey ? "owner" : "friend");
+    const opened = await asMine(hill);
+    openHill(opened, opened.ownerKey === myKey ? "owner" : "friend");
     return;
   }
   if (params.has("sky")) return goSky(() => void goHome());

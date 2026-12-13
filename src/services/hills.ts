@@ -1,6 +1,7 @@
 import type { CharacterId } from "../data/characters";
 import { platform } from "../platform";
 import { randomId } from "./id";
+import { addSecret, keepOnly, newSecret, secretsOf } from "./ownerKeys";
 
 /**
  * "내 해돋이 언덕" 데이터.
@@ -71,6 +72,13 @@ export interface HillStore {
   /** 내가 단 응원 취소 (주인이 숨긴 응원은 취소할 수 없다) */
   removeCheer(hillId: string, fromKey: string): Promise<Hill>;
   markSunriseSeen(hillId: string): Promise<Hill>;
+  /**
+   * 이 기기에 그 언덕의 비밀 열쇠가 있으면 주인을 나(myKey)로 되찾는다 (로그인 정보가 지워져 바뀐 경우).
+   * 되찾았으면 언덕, 열쇠가 없거나 맞지 않으면 null
+   */
+  claim(hillId: string, myKey: string): Promise<Hill | null>;
+  /** 열쇠가 없는 내 언덕(열쇠 기능 전에 만든 것)에 열쇠를 만들어 둔다. 실패해도 조용히 넘어간다 */
+  ensureKey(hillId: string): Promise<void>;
   /** 모두의 소원: 해돋이를 본 언덕 (최근 순) */
   listSky(): Promise<Hill[]>;
   report(hillId: string): Promise<void>;
@@ -86,6 +94,7 @@ export interface HillStore {
 
 const KEY = "hills";
 const SAME_KEY = "same";
+const LOCAL_KEYS = "localServerKeys";
 
 export class LocalHillStore implements HillStore {
   constructor(private now: () => number = Date.now) {}
@@ -122,6 +131,36 @@ export class LocalHillStore implements HillStore {
     const hill: Hill = { ...input, id: randomId(8), createdAt: this.now(), cheers: [] };
     all[hill.id] = hill;
     await this.writeAll(all);
+    await this.ensureKey(hill.id);
+    return hill;
+  }
+
+  // 흉내 서버: 서버 쪽 열쇠를 따로 저장해 두고 맞춰 본다 (firestore.rules의 private/key 흉내)
+  private async serverKeys(): Promise<Record<string, string>> {
+    try {
+      return JSON.parse((await platform.storage.get(LOCAL_KEYS)) ?? "{}") as Record<string, string>;
+    } catch {
+      return {};
+    }
+  }
+
+  async ensureKey(hillId: string): Promise<void> {
+    const keys = await this.serverKeys();
+    if (keys[hillId]) return;
+    const secret = newSecret();
+    await addSecret(hillId, secret);
+    keys[hillId] = secret;
+    await platform.storage.set(LOCAL_KEYS, JSON.stringify(keys));
+  }
+
+  async claim(hillId: string, myKey: string): Promise<Hill | null> {
+    const server = (await this.serverKeys())[hillId];
+    if (!server || !(await secretsOf(hillId)).includes(server)) return null;
+    const hill = await this.update(hillId, (h) => {
+      if (hasCheered(h, myKey)) throw new Error("내가 응원한 언덕이에요");
+      h.ownerKey = myKey;
+    }).catch(() => null);
+    if (hill) await keepOnly(hillId, server);
     return hill;
   }
 

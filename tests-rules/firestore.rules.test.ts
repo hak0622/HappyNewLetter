@@ -294,3 +294,89 @@ describe("빈 곳 보강", () => {
     await assertFails(getDocs(collection(db(OWNER), "reports")));
   });
 });
+
+describe("비밀 열쇠로 주인 되찾기", () => {
+  const S1 = "a".repeat(43);
+  const S2 = "b".repeat(43);
+  const S3 = "c".repeat(43);
+  const NEW_ME = "owner-new-uid"; // 로그인 정보가 지워져 새로 받은 uid
+
+  /** 언덕을 만들면서 열쇠도 같이 만든다 (앱의 create와 같은 묶음) */
+  function createWithKey(d: Firestore, uid: string, secret = S1) {
+    const b = writeBatch(d);
+    b.set(doc(d, "hills", "h1"), hillData(uid));
+    b.set(doc(d, "hills", "h1", "private", "key"), { secret, by: uid });
+    return b;
+  }
+  function claimBatch(d: Firestore, uid: string, proof: string, next = S2) {
+    const b = writeBatch(d);
+    b.update(doc(d, "hills", "h1"), { ownerUid: uid });
+    b.update(doc(d, "hills", "h1", "private", "key"), { secret: next, proof, by: uid });
+    return b;
+  }
+
+  it("언덕과 열쇠를 같이 만들 수 있고, 열쇠는 아무도 못 읽는다", async () => {
+    await assertSucceeds(createWithKey(db(OWNER), OWNER).commit());
+    await assertFails(getDoc(doc(db(OWNER), "hills", "h1", "private", "key")));
+    await assertFails(getDoc(doc(db(OTHER), "hills", "h1", "private", "key")));
+  });
+  it("남의 언덕에는 열쇠를 만들 수 없고, 짧은 열쇠도 안 된다", async () => {
+    await seedHill();
+    await assertFails(setDoc(doc(db(OTHER), "hills", "h1", "private", "key"), { secret: S1, by: OTHER }));
+    await assertFails(setDoc(doc(db(OWNER), "hills", "h1", "private", "key"), { secret: "짧다", by: OWNER }));
+    // 열쇠가 없던 내 언덕에는 나중에 만들 수 있다 (열쇠 기능 전에 만든 언덕)
+    await assertSucceeds(setDoc(doc(db(OWNER), "hills", "h1", "private", "key"), { secret: S1, by: OWNER }));
+    // 이미 있으면 덮어쓰지 못한다
+    await assertFails(setDoc(doc(db(OWNER), "hills", "h1", "private", "key"), { secret: S3, by: OWNER }));
+  });
+  it("열쇠를 아는 새 uid는 주인을 되찾고, 그 뒤 주인으로 해돋이를 본다", async () => {
+    await createWithKey(db(OWNER), OWNER).commit();
+    await assertSucceeds(claimBatch(db(NEW_ME), NEW_ME, S1).commit());
+    let owner = "";
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      owner = (await getDoc(doc(ctx.firestore() as unknown as Firestore, "hills", "h1"))).data()?.ownerUid;
+    });
+    if (owner !== NEW_ME) throw new Error(`주인이 바뀌지 않았어요: ${owner}`);
+    // 옛 열쇠는 더 이상 안 통한다 (되찾을 때 새 열쇠로 바뀌었다)
+    await assertFails(claimBatch(db(OTHER), OTHER, S1, S3).commit());
+    // 새 열쇠로는 또 되찾을 수 있다
+    await assertSucceeds(claimBatch(db(OWNER), OWNER, S2, S3).commit());
+  });
+  it("열쇠를 모르면 못 되찾는다 (틀린 열쇠, 열쇠 없이, 언덕만, 열쇠만)", async () => {
+    await createWithKey(db(OWNER), OWNER).commit();
+    await assertFails(claimBatch(db(OTHER), OTHER, S3).commit());
+    await assertFails(updateDoc(doc(db(OTHER), "hills", "h1"), { ownerUid: OTHER }));
+    await assertFails(updateDoc(doc(db(OTHER), "hills", "h1", "private", "key"), { by: OTHER }));
+    await assertFails(updateDoc(doc(db(OTHER), "hills", "h1", "private", "key"), { secret: S2, by: OTHER }));
+    // 열쇠는 맞혀도 언덕 주인을 안 바꾸면 열쇠만 바꿀 수 없다
+    await assertFails(updateDoc(doc(db(OTHER), "hills", "h1", "private", "key"), { secret: S2, proof: S1, by: OTHER }));
+  });
+  it("열쇠가 없는 언덕은 아무도 못 되찾는다", async () => {
+    await seedHill();
+    await assertFails(updateDoc(doc(db(OTHER), "hills", "h1"), { ownerUid: OTHER }));
+  });
+  it("되찾을 때 다른 내용은 못 바꾸고, 내가 응원한 언덕은 못 되찾는다", async () => {
+    await createWithKey(db(OWNER), OWNER).commit();
+    const d = db(NEW_ME);
+    const b = writeBatch(d);
+    b.update(doc(d, "hills", "h1"), { ownerUid: NEW_ME, cheerCount: 99 });
+    b.update(doc(d, "hills", "h1", "private", "key"), { secret: S2, proof: S1, by: NEW_ME });
+    await assertFails(b.commit());
+    await cheerBatch(db(FRIEND), FRIEND).commit();
+    await assertFails(claimBatch(db(FRIEND), FRIEND, S1).commit());
+  });
+  it("모두의 소원 주인은 언덕 주인만 자기로 바꾼다", async () => {
+    await createWithKey(db(OWNER), OWNER).commit();
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const f = ctx.firestore() as unknown as Firestore;
+      await updateDoc(doc(f, "hills", "h1"), { cheerCount: 5, sunriseSeen: true, sunriseSeenAt: new Date() });
+      await setDoc(doc(f, "sky", "h1"), { ownerUid: OWNER, nickname: "해달이", character: "beom", wish: "합격하기", sunriseSeenAt: new Date(), reportCount: 0 });
+    });
+    await assertFails(updateDoc(doc(db(NEW_ME), "sky", "h1"), { ownerUid: NEW_ME }));
+    await claimBatch(db(NEW_ME), NEW_ME, S1).commit();
+    await assertSucceeds(updateDoc(doc(db(NEW_ME), "sky", "h1"), { ownerUid: NEW_ME }));
+    await assertFails(updateDoc(doc(db(OTHER), "sky", "h1"), { ownerUid: OTHER }));
+    // 되찾은 주인은 메시지를 읽는다
+    await assertSucceeds(getDocs(collection(db(NEW_ME), "hills", "h1", "messages")));
+  });
+});
