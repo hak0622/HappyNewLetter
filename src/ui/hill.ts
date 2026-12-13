@@ -85,7 +85,8 @@ export function showHill(
   }
   const strings = h("div", { class: "strings" });
   const sign = h("div", { class: "wish-sign" });
-  const figure = h("div", { class: "figure" }, charSprite(hill.character, 120));
+  // 언덕 위 캐릭터 크기 (폰에서 너무 커 보이지 않게 120 → 100)
+  const figure = h("div", { class: "figure" }, charSprite(hill.character, 100));
   const nameTag = h("div", { class: "name-tag" });
   const stage = h("div", { class: "hill-stage" }, sign, figure, nameTag);
 
