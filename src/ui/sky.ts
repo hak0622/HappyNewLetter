@@ -59,7 +59,7 @@ export function showSky(items: SkyItem[], actions: SkyActions): void {
         "div",
         { class: "sky-top" },
         h("button", { class: "chip", textContent: "← 언덕으로", onclick: click(actions.back) }),
-        h("div", {}, h("b", { textContent: "모두의 하늘" }), h("span", { textContent: count ? ` · 해가 뜬 소원 ${count}개` : "" })),
+        h("div", {}, h("b", { textContent: "모두의 소원" }), h("span", { textContent: count ? ` · 해가 뜬 소원 ${count}개` : "" })),
       ),
       buildLane(items, actions),
       h("p", { class: "sky-hint", textContent: "등불을 누르면 소원을 볼 수 있어요" }),

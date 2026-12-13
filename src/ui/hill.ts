@@ -122,8 +122,8 @@ export function showHill(
     wishLine.hidden = !hill.sunriseSeenAt;
     const same = a.sameCount();
     wishLine.textContent = isPopular(same)
-      ? `“${hill.wish}” · 모두의 하늘에서 빛나고 있어요 ♥ ${same}`
-      : `“${hill.wish}” · 모두의 하늘에 올라간 소원`;
+      ? `“${hill.wish}” · 모두의 소원에서 빛나고 있어요 ♥ ${same}`
+      : `“${hill.wish}” · 모두의 소원에 올라갔어요`;
     nameTag.textContent = hill.nickname;
     figure.title = `${ch.name} · ${ch.meaning}`;
     if (!busy) setPan(skyPos(hill));
@@ -194,19 +194,20 @@ export function showHill(
   function renderButtons(): void {
     bottom.replaceChildren();
     const btn = (text: string, fn: () => void, cls = "btn") => h("button", { class: cls, textContent: text, onclick: click(fn) });
+    /** 한 줄: 왼쪽 좁게 "모두의 소원", 오른쪽 넓게 가장 중요한 버튼 (1:2) */
+    const ctaRow = (main: HTMLElement) => h("div", { class: "cta-row" }, btn("모두의 소원", a.toSky, "btn side"), main);
     if (owner) {
       const row = h("div", { class: "sub-actions" });
       if (canSeeSunrise(hill)) {
-        bottom.append(btn("해돋이 보러 가기", () => void playSunrise(), "btn sunrise-btn"));
-        row.append(btn("응원 더 받기", a.share, "chip"), btn("모두의 하늘", a.toSky, "chip"));
+        bottom.append(ctaRow(btn("해돋이 보러 가기", () => void playSunrise(), "btn sunrise-btn")));
+        row.append(btn("응원 더 받기", a.share, "chip"));
       } else if (hill.sunriseSeenAt) {
-        bottom.append(btn(`받은 응원 보기 (${visibleCheers(hill).length})`, () => openMessages(false)));
-        row.append(btn("응원 더 받기", a.share, "chip"), btn("모두의 하늘", a.toSky, "chip"), btn("새 소원 빌기", a.newWish, "chip"));
+        bottom.append(ctaRow(btn(`받은 응원 보기 (${visibleCheers(hill).length})`, () => openMessages(false))));
+        row.append(btn("응원 더 받기", a.share, "chip"), btn("새 소원 빌기", a.newWish, "chip"));
       } else {
-        bottom.append(btn("내 소원 응원 받기", a.share));
-        row.append(btn("모두의 하늘", a.toSky, "chip"));
+        bottom.append(ctaRow(btn("내 소원 응원 받기", a.share)));
       }
-      bottom.append(row);
+      if (row.childElementCount) bottom.append(row);
       if (opts.dev && a.fakeCheer) {
         const fake = btn("+ 가짜 친구 응원 (개발용)", () => void addFake(), "chip dev");
         bottom.append(fake);
@@ -215,7 +216,7 @@ export function showHill(
       const done = hasCheered(hill, opts.myKey);
       const main = btn(done ? "응원을 달았어요 ✓" : "응원 메시지 남기기", openCheerForm);
       main.disabled = done;
-      bottom.append(main, h("div", { class: "sub-actions" }, btn(opts.hasMine ? "내 언덕 보러 가기" : "나도 언덕 만들기", a.makeMine, "chip"), btn("모두의 하늘", a.toSky, "chip")));
+      bottom.append(ctaRow(main), h("div", { class: "sub-actions" }, btn(opts.hasMine ? "내 언덕 보러 가기" : "나도 언덕 만들기", a.makeMine, "chip")));
     }
   }
 
@@ -369,7 +370,7 @@ export function showHill(
       await wait(Math.max(90, 900 / lanterns.length));
     }
     await wait(500);
-    // 3) 내 소원이 모두의 하늘로 올라간다
+    // 3) 내 소원이 모두의 소원으로 올라간다
     //    (캐릭터 위 팻말 그 자체가 날아간다. 복사본을 만들지 않는다)
     sign.classList.add("flying");
     const fly = sign.animate(
@@ -391,7 +392,7 @@ export function showHill(
     top.classList.remove("fade");
     busy = false;
     renderAll();
-    toast("내 소원이 모두의 하늘에 올라갔어요");
+    toast("내 소원이 모두의 소원에 올라갔어요");
     // 4) 받은 응원이 옆에 하나씩 열린다
     openMessages(true);
   }

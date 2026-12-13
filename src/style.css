@@ -641,6 +641,27 @@ button {
   transition: opacity 0.4s ease;
 }
 
+/* 아래 버튼 한 줄: 보조(모두의 소원) 1 : 주요 2 */
+.cta-row {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 8px;
+}
+
+.cta-row .btn {
+  min-width: 0;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+.btn.side {
+  background: rgba(60, 50, 90, 0.85);
+  border: 1.5px solid rgba(255, 255, 255, 0.4);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+}
+
 .sub-actions {
   display: flex;
   justify-content: center;
@@ -815,7 +836,7 @@ button {
   word-break: keep-all;
 }
 
-/* ---------- 모두의 하늘 ---------- */
+/* ---------- 모두의 소원 ---------- */
 .screen.sky-view {
   padding: 0;
   display: flex;
@@ -1041,7 +1062,7 @@ button {
   width: 100%;
 }
 
-/* ---------- 모두의 하늘: 많은 사람이 함께 비는 소원 (위쪽 흐름) ---------- */
+/* ---------- 모두의 소원: 함께 비는 소원 (위쪽 흐름) ---------- */
 .sky-lane {
   margin: 8px 0 0;
   padding: 8px 0 10px;

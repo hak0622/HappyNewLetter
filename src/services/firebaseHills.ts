@@ -27,21 +27,21 @@ import { GOAL_OPTIONS, hasCheered, type Cheer, type Goal, type Hill, type HillSt
  *  hills/{id}                 언덕 (링크로 하나씩만 읽기)
  *  hills/{id}/cheers/{uid}    응원 등불: 닉네임 (공개)
  *  hills/{id}/messages/{uid}  응원 메시지 (주인이 해돋이를 본 뒤에만)
- *  sky/{id}                   모두의 하늘에 올라간 소원
+ *  sky/{id}                   모두의 소원에 올라간 소원
  *  same/{targetId}            같은 소원 개수,  same/{targetId}/by/{uid}
  *  reports/{targetId_uid}     신고
  *
  * 무료 플랜(하루 읽기 5만 번)에 맞춰 읽기를 아낀다.
  *  - 언덕 하나에 실시간 구독 하나만 두고, get/watch/응원/해돋이가 모두 그 구독의 최신 값을 같이 쓴다
  *  - 응원 메시지는 한 번 읽으면 기억해 두고, 새로 생긴 것만 읽는다 (메시지는 바뀌지 않는다)
- *  - 모두의 하늘 목록과 같은 소원 개수는 몇 분 동안 기억해 두고 다시 쓴다
+ *  - 모두의 소원 목록과 같은 소원 개수는 몇 분 동안 기억해 두고 다시 쓴다
  */
 
 const SKY_LIMIT = 60;
-/** 신고가 이만큼 쌓인 소원은 모두의 하늘에서 뺀다 */
+/** 신고가 이만큼 쌓인 소원은 모두의 소원에서 뺀다 */
 const REPORT_HIDE = 3;
 const REPORTED_KEY = "reported";
-/** 모두의 하늘 목록, 같은 소원 개수를 다시 쓰는 시간 */
+/** 모두의 소원 목록, 같은 소원 개수를 다시 쓰는 시간 */
 const CACHE_MS = 5 * 60_000;
 /** 화면에서 언덕이 사라진 뒤에도 구독을 잠깐 남겨 둔다 (하늘 → 언덕 → 하늘 왕복 때 다시 읽지 않게) */
 const KEEP_MS = 60_000;
@@ -311,7 +311,7 @@ export class FirebaseHillStore implements HillStore {
     if (hill.sunriseSeenAt) return hill;
     const batch = writeBatch(this.db);
     batch.update(this.hillRef(hillId), { sunriseSeen: true, sunriseSeenAt: serverTimestamp() });
-    // 모두의 하늘에 올린다
+    // 모두의 소원에 올린다
     batch.set(doc(this.db, "sky", hillId), {
       ownerUid: this.uid(),
       nickname: hill.nickname,
@@ -343,7 +343,7 @@ export class FirebaseHillStore implements HillStore {
             goal: 5,
             createdAt: millis(d.sunriseSeenAt),
             sunriseSeenAt: millis(d.sunriseSeenAt),
-            // 모두의 하늘 목록에는 응원 내용이 없다 (언덕을 열면 불러온다)
+            // 모두의 소원 목록에는 응원 내용이 없다 (언덕을 열면 불러온다)
             cheers: [],
           };
         });

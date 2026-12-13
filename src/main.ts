@@ -40,7 +40,7 @@ let view: HillView | null = null;
 let stopWatch: () => void = () => {};
 /** "같은 소원" 개수 (서버에서 불러온 값 + 내가 방금 누른 것) */
 let sameCounts: Record<string, number> = {};
-/** 모두의 하늘에서 돌아갈 곳 */
+/** 모두의 소원에서 돌아갈 곳 */
 let skyBack: () => void = () => void goHome();
 
 /* ---------- Safe Area: CSS 변수로 내려보낸다 ---------- */
@@ -194,7 +194,7 @@ async function addFakeCheer(hillId: string): Promise<Hill> {
   return current;
 }
 
-/* ---------- 모두의 하늘 ---------- */
+/* ---------- 모두의 소원 ---------- */
 /** 같은 소원 개수 (+ ?demo 이면 화면 확인용 예시 개수) */
 function sameCount(id: string): number {
   return demoSameCount(id, DEV && params.has("demo")) + (sameCounts[id] ?? 0);
@@ -205,7 +205,7 @@ async function goSky(back: () => void): Promise<void> {
   try {
     list = await hills.listSky();
   } catch {
-    toast("모두의 하늘을 불러오지 못했어요. 잠시 후 다시 시도해 주세요");
+    toast("모두의 소원을 불러오지 못했어요. 잠시 후 다시 시도해 주세요");
     return;
   }
   skyBack = back;
