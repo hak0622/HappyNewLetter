@@ -201,11 +201,17 @@ function sameCount(id: string): number {
 }
 
 async function goSky(back: () => void): Promise<void> {
+  let list: Hill[];
+  try {
+    list = await hills.listSky();
+  } catch {
+    toast("모두의 하늘을 불러오지 못했어요. 잠시 후 다시 시도해 주세요");
+    return;
+  }
   skyBack = back;
   stage = "sky";
   stopWatch();
   view = null;
-  const list = await hills.listSky();
   const items = buildSkyItems(list, myKey);
   // 같은 소원 개수는 화면에 띄울 소원 것만 읽는다
   sameCounts = await hills.sameCounts(items.map((it) => it.id)).catch(() => ({}));
