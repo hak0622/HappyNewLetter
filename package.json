@@ -15,6 +15,8 @@
     "build:ait": "npm run build && ait build"
   },
   "devDependencies": {
+    "@apps-in-toss/debugger": "https://github.com/toss/apps-in-toss-harness/releases/download/debugger-v0.5.3/apps-in-toss-debugger-0.5.3.tgz",
+    "@apps-in-toss/debugger-client": "https://github.com/toss/apps-in-toss-harness/releases/download/debugger-client-v0.4.2/apps-in-toss-debugger-client-0.4.2.tgz",
     "@firebase/rules-unit-testing": "^6.0.0",
     "firebase-tools": "^15.39.0",
     "typescript": "^7.0.2",

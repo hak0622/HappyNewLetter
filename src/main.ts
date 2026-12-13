@@ -26,6 +26,14 @@ import { buildSkyItems } from "./services/skyItems";
 import { showSky } from "./ui/sky";
 import { randomId } from "./services/id";
 
+declare const __DEBUG_BUILD__: boolean;
+declare const __AIT_RELAY_KEYS__: ReadonlyArray<{ publicKey: string; notAfter: number }>;
+
+// 폰 원격 디버거: AIT_DEBUG_BUILD=1 디버그 빌드에만 들어간다 (QR 테스트에서만 연결된다)
+if (__DEBUG_BUILD__) {
+  void import("@apps-in-toss/debugger-client").then((m) => m.startDebugConsole({ relayPublicKeys: __AIT_RELAY_KEYS__ }));
+}
+
 type Stage = "welcome" | "character" | "nickname" | "wish" | "goal" | "hill" | "friend" | "sky" | "notfound";
 
 const params = launchParams;
