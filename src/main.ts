@@ -15,6 +15,7 @@ import {
   showGoalSelect,
   showNickname,
   showNotFound,
+  showWelcome,
   showWishInput,
 } from "./ui/screens";
 import { demoSameCount } from "./services/sameWish";
@@ -22,7 +23,7 @@ import { buildSkyItems } from "./services/skyItems";
 import { showSky } from "./ui/sky";
 import { randomId } from "./services/id";
 
-type Stage = "character" | "nickname" | "wish" | "goal" | "hill" | "friend" | "sky" | "notfound";
+type Stage = "welcome" | "character" | "nickname" | "wish" | "goal" | "hill" | "friend" | "sky" | "notfound";
 
 const params = new URLSearchParams(location.search);
 const DEV = import.meta.env.DEV || params.has("dev");
@@ -57,6 +58,19 @@ if (shouldShowSafeAreaDebug()) {
   const dbg = $("#safe-debug");
   dbg.hidden = false;
   dbg.append(h("div", { class: "inset" }));
+}
+
+/* ---------- 처음 소개 (한 번만) ---------- */
+function goWelcome(): void {
+  stage = "welcome";
+  view = null;
+  showWelcome(
+    async () => {
+      await updatePrefs({ welcomed: true });
+      goCharacter();
+    },
+    () => void goSky(goWelcome),
+  );
 }
 
 /* ---------- 언덕 만들기: 캐릭터 → 닉네임 → 소원 → 응원 목표 ---------- */
@@ -155,7 +169,7 @@ function openHill(hill: Hill, mode: "owner" | "friend"): void {
 
 async function shareHill(hill: Hill): Promise<void> {
   const r = await platform.share({
-    title: "해맞이 소원길",
+    title: "해맞이 소원",
     text: `${hill.nickname}님의 소원 "${hill.wish}"에 응원 등불을 달아 주세요!`,
     url: platform.hillLink(hill.id),
   });
@@ -243,6 +257,7 @@ async function goHome(): Promise<void> {
   const mineId = prefs().myHillId;
   const mine = mineId ? await hills.get(mineId) : null;
   if (mine && mine.ownerKey === myKey) openHill(mine, "owner");
+  else if (!prefs().welcomed) goWelcome();
   else goCharacter();
 }
 
@@ -264,7 +279,7 @@ async function route(): Promise<void> {
 
 /* ---------- 뒤로가기, 종료 ---------- */
 async function requestExit(): Promise<void> {
-  const ok = await confirmDialog({ title: "소원길을 나갈까요?", ok: "나가기", cancel: "더 있을래요" });
+  const ok = await confirmDialog({ title: "해맞이 소원을 나갈까요?", ok: "나가기", cancel: "더 있을래요" });
   if (ok) await platform.close();
 }
 
@@ -274,6 +289,11 @@ function onBack(): void {
     return;
   }
   switch (stage) {
+    case "character":
+      // 아직 소개만 본 사람은 소개로 돌아가고, 그 외에는 나가기
+      if (!prefs().myHillId) goWelcome();
+      else void requestExit();
+      break;
     case "nickname":
       goCharacter();
       break;

@@ -158,7 +158,7 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
       h("p", { class: "detail-wish", textContent: it.wish }),
       sameInfo,
       h("p", { class: "notice", textContent: meta.join(" · ") }),
-      it.seed && it.nickname === SEED_NICKNAME ? h("p", { class: "notice", textContent: "소원길이 미리 준비한 소원이에요" }) : null,
+      it.seed && it.nickname === SEED_NICKNAME ? h("p", { class: "notice", textContent: "해맞이 소원이 미리 준비한 소원이에요" }) : null,
       h("div", { class: "actions" }, ...buttons),
       h("div", { class: "detail-foot" }, h("button", { class: "link-btn", textContent: "닫기", onclick: click(() => close()) }), report),
     ),

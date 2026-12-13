@@ -96,6 +96,44 @@ export function inputField(opts: {
   return { wrap: h("div", { class: "field" }, input, count), input, error };
 }
 
+/* ---------------- 0. 처음 소개 ---------------- */
+/** 처음 온 사람에게 무슨 앱인지 한 장으로 보여 준다 */
+export function showWelcome(onStart: () => void, onBrowse: () => void): void {
+  const step = (n: string, title: string, desc: string) =>
+    h("li", {}, h("span", { class: "step-no", textContent: n }), h("span", {}, h("b", { textContent: title }), h("span", { textContent: desc })));
+  mountBase(
+    h(
+      "section",
+      { class: "screen welcome" },
+      h(
+        "div",
+        { class: "welcome-art", ariaHidden: "true" },
+        h(
+          "div",
+          { class: "welcome-lanterns" },
+          ...[0, 1, 2, 3, 4].map(() => h("img", { src: "./assets/cheer_lantern.png", alt: "" })),
+        ),
+        h("div", { class: "welcome-chars" }, ...CHARACTERS.map((c) => charSprite(c.id, 64))),
+      ),
+      h(
+        "div",
+        { class: "panel welcome-card" },
+        h("p", { class: "brand", innerHTML: '해맞이 <span class="sun">소원</span>' }),
+        h("h2", { class: "title", innerHTML: "친구 응원이 모이면<br />내 언덕에 해가 떠요" }),
+        h(
+          "ol",
+          { class: "welcome-steps" },
+          step("1", "새해 소원 빌기", "캐릭터를 고르고 소원을 적어요"),
+          step("2", "친구에게 응원 받기", "친구가 응원 메시지를 등불로 달아 줘요"),
+          step("3", "해돋이 보기", "응원이 모이면 해가 뜨고 메시지가 열려요"),
+        ),
+        h("div", { class: "actions" }, h("button", { class: "btn", textContent: "내 소원 빌러 가기", onclick: click(onStart) })),
+        h("button", { class: "link-btn", textContent: "다른 사람들의 소원 먼저 볼래요", onclick: click(onBrowse) }),
+      ),
+    ),
+  );
+}
+
 /* ---------------- 1. 캐릭터 선택 ---------------- */
 export function showCharacterSelect(initial: CharacterId | null, onNext: (id: CharacterId) => void): void {
   let selected: CharacterId | null = initial;
@@ -125,9 +163,9 @@ export function showCharacterSelect(initial: CharacterId | null, onNext: (id: Ch
       h(
         "div",
         { class: "panel" },
-        h("p", { class: "brand", innerHTML: '해맞이 <span class="sun">소원길</span>' }),
+        h("p", { class: "brand", innerHTML: '해맞이 <span class="sun">소원</span>' }),
         h("h2", { class: "title", textContent: "해돋이 캐릭터를 골라 보세요" }),
-        h("p", { class: "sub", textContent: "친구마다 담고 있는 소원이 달라요" }),
+        h("p", { class: "sub", textContent: "캐릭터마다 담고 있는 소원이 달라요" }),
         h("div", { class: "chars" }, ...buttons),
         h("div", { class: "actions" }, next),
       ),

@@ -71,6 +71,120 @@ button {
     linear-gradient(180deg, #11143a 0%, #1f2463 60%, #3a2f73 100%);
 }
 
+/* 처음 소개: 위쪽은 언덕 그림, 아래쪽은 설명 카드 */
+.screen.welcome {
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 0;
+  background:
+    linear-gradient(180deg, rgba(7, 9, 32, 0.15) 0%, rgba(7, 9, 32, 0.1) 40%, rgba(7, 9, 32, 0.85) 100%),
+    url(/assets/bg_far_panorama.webp) 100% 0 / auto 100% no-repeat,
+    #0b0d2a;
+  image-rendering: pixelated;
+}
+
+.welcome-art {
+  flex: 1;
+  width: 100%;
+  min-height: 150px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.welcome-lanterns {
+  display: flex;
+  gap: 14px;
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 2px solid rgba(190, 140, 90, 0.7);
+  border-radius: 50% 50% 0 0 / 14px 14px 0 0;
+}
+
+.welcome-lanterns img {
+  width: 30px;
+  filter: drop-shadow(0 0 12px rgba(255, 196, 110, 0.85));
+  transform-origin: 50% 0;
+  animation: boot-sway 2.6s ease-in-out infinite;
+}
+
+.welcome-lanterns img:nth-child(2n) {
+  animation-delay: -1.3s;
+}
+
+/* 캐릭터는 설명 카드 위에 서 있다 */
+.welcome-chars {
+  display: flex;
+  gap: 6px;
+  margin-bottom: -8px;
+  position: relative;
+  z-index: 1;
+}
+
+.panel.welcome-card {
+  text-align: left;
+}
+
+.welcome-card .brand,
+.welcome-card .title {
+  text-align: center;
+}
+
+.welcome-card .title {
+  line-height: 1.35;
+}
+
+.welcome-steps {
+  list-style: none;
+  margin: 16px 0 4px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.welcome-steps li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.welcome-steps li > span:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.welcome-steps b {
+  font-size: 15px;
+}
+
+.welcome-steps li > span:last-child > span {
+  font-size: 13px;
+  opacity: 0.75;
+}
+
+.step-no {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(255, 196, 110, 0.18);
+  border: 1.5px solid var(--gold);
+  color: var(--gold);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.welcome-card .link-btn {
+  display: block;
+  margin: 6px auto 0;
+  min-height: 44px;
+}
+
 .screen.dim {
   background: rgba(8, 10, 30, 0.6);
   z-index: 40;

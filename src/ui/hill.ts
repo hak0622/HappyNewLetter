@@ -259,7 +259,7 @@ export function showHill(
     const banner = h(
       "button",
       { class: "push-banner", type: "button" },
-      h("b", { textContent: "해맞이 소원길" }),
+      h("b", { textContent: "해맞이 소원" }),
       h("span", { textContent: `응원 ${hill.goal}개가 모였어요! 해돋이를 보러 가 볼까요?` }),
     );
     banner.onclick = () => {

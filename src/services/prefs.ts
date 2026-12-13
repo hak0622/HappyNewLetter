@@ -7,8 +7,10 @@ export interface Prefs {
   character: CharacterId | null;
   /** 내가 만든 언덕 (지금 진행 중인 것) */
   myHillId: string | null;
-  /** 모두의 하늘에서 "같은 소원"을 누른 소원 id */
+  /** 모두의 소원에서 "같은 소원"을 누른 소원 id */
   sameIds: string[];
+  /** 처음 소개 화면을 보고 시작했는지 */
+  welcomed: boolean;
 }
 
 // 개발용 ?visit(친구 흉내) 탭은 따로 저장해서 주인 탭의 값과 섞이지 않게 한다
@@ -19,6 +21,7 @@ const DEFAULTS: Prefs = {
   character: null,
   myHillId: null,
   sameIds: [],
+  welcomed: false,
 };
 
 let cache: Prefs = { ...DEFAULTS };

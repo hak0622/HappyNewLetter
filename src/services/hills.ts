@@ -69,7 +69,7 @@ export interface HillStore {
   create(input: Omit<Hill, "id" | "createdAt" | "cheers">): Promise<Hill>;
   addCheer(hillId: string, cheer: Omit<Cheer, "id" | "createdAt">): Promise<Hill>;
   markSunriseSeen(hillId: string): Promise<Hill>;
-  /** 모두의 하늘: 해돋이를 본 언덕 (최근 순) */
+  /** 모두의 소원: 해돋이를 본 언덕 (최근 순) */
   listSky(): Promise<Hill[]>;
   report(hillId: string): Promise<void>;
   /** 주인이 받은 응원을 신고하면 숨긴다 */
