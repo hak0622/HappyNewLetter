@@ -1,6 +1,6 @@
 import "./style.css";
 import { isCharacterId, type CharacterId } from "./data/characters";
-import { platform, shouldShowSafeAreaDebug, type Insets } from "./platform";
+import { devFlag, launchParams, platform, shouldShowSafeAreaDebug, type Insets } from "./platform";
 import { hasCheered, type Goal, type Hill } from "./services/hills";
 import { hills, initStore, usingFirebase } from "./services/store";
 import { loadPrefs, prefs, updatePrefs } from "./services/prefs";
@@ -25,8 +25,9 @@ import { randomId } from "./services/id";
 
 type Stage = "welcome" | "character" | "nickname" | "wish" | "goal" | "hill" | "friend" | "sky" | "notfound";
 
-const params = new URLSearchParams(location.search);
-const DEV = import.meta.env.DEV || params.has("dev");
+const params = launchParams;
+/** 개발용 기능(가짜 응원 등). 출시 빌드에서는 늘 꺼져 있다 */
+const DEV = import.meta.env.DEV;
 
 let stage: Stage = "character";
 let myKey = "";
@@ -180,11 +181,17 @@ function openHill(hill: Hill, mode: "owner" | "friend", back?: () => void): void
 }
 
 async function shareHill(hill: Hill): Promise<void> {
-  const r = await platform.share({
-    title: "해맞이 소원",
-    text: `${hill.nickname}님의 소원 "${hill.wish}"에 응원 등불을 달아 주세요!`,
-    url: platform.hillLink(hill.id),
+  const url = await platform.hillLink(hill.id).catch((e: unknown) => {
+    console.error(e);
+    return "";
   });
+  const r = url
+    ? await platform.share({
+        title: "해맞이 소원",
+        text: `${hill.nickname}님의 소원 "${hill.wish}"에 응원 등불을 달아 주세요!`,
+        url,
+      })
+    : "failed";
   if (r === "copied") toast("링크를 복사했어요. 친구에게 보내 보세요");
   else if (r === "failed") toast("공유하지 못했어요. 다시 시도해 주세요");
 }
@@ -232,7 +239,7 @@ async function rememberCheered(hillId: string): Promise<void> {
 
 /** 같은 소원 개수 (+ ?demo 이면 화면 확인용 예시 개수) */
 function sameCount(id: string): number {
-  return demoSameCount(id, DEV && params.has("demo")) + (sameCounts[id] ?? 0);
+  return demoSameCount(id, devFlag("demo")) + (sameCounts[id] ?? 0);
 }
 
 async function goSky(back: () => void): Promise<void> {

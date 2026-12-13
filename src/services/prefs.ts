@@ -1,4 +1,4 @@
-import { platform } from "../platform";
+import { devFlag, platform } from "../platform";
 import type { CharacterId } from "../data/characters";
 
 /** 기기에 저장하는 값 (앱인토스에서는 네이티브 Storage, 브라우저에서는 localStorage) */
@@ -16,7 +16,7 @@ export interface Prefs {
 }
 
 // 개발용 ?visit(친구 흉내) 탭은 따로 저장해서 주인 탭의 값과 섞이지 않게 한다
-const KEY = new URLSearchParams(location.search).has("visit") ? "prefs:visit" : "prefs";
+const KEY = devFlag("visit") ? "prefs:visit" : "prefs";
 
 const DEFAULTS: Prefs = {
   nickname: "",

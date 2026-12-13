@@ -1,4 +1,4 @@
-import { platform } from "../platform";
+import { devFlag, platform } from "../platform";
 import { LocalHillStore, type HillStore } from "./hills";
 
 /**
@@ -11,7 +11,7 @@ export let usingFirebase = false;
 
 export async function initStore(): Promise<string> {
   const { firebaseEnabled } = await import("./firebase");
-  if (firebaseEnabled && !new URLSearchParams(location.search).has("local")) {
+  if (firebaseEnabled && !devFlag("local")) {
     const [{ firebase, signIn }, { FirebaseHillStore }] = await Promise.all([import("./firebase"), import("./firebaseHills")]);
     const uid = await signIn();
     hills = new FirebaseHillStore(firebase().db, () => uid);

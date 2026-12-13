@@ -1,3 +1,4 @@
+import { devFlag } from "../platform/launch";
 import { initializeApp, type FirebaseApp } from "firebase/app";
 import {
   browserLocalPersistence,
@@ -42,18 +43,18 @@ let db: Firestore | null = null;
 export function firebase(): { app: FirebaseApp; auth: Auth; db: Firestore } {
   if (!firebaseEnabled) throw new Error("Firebase 설정이 없어요 (.env)");
   if (!app) {
-    const params = new URLSearchParams(location.search);
-    const emu = import.meta.env.DEV && params.has("emu");
+    const emu = devFlag("emu");
+    const visit = devFlag("visit");
     // 에뮬레이터는 demo- 프로젝트로 돌린다 (실제 프로젝트에 닿지 않게)
     // 앱 이름도 따로 둬서 에뮬레이터 로그인 정보가 실제 로그인 정보와 섞이지 않게 한다
     app = emu ? initializeApp({ ...config, projectId: "demo-haemaji" }, "emulator") : initializeApp(config);
     // 개발용 ?visit 탭은 탭마다 다른 사람(친구)으로 친다
-    const persistence = params.has("visit") ? [browserSessionPersistence] : [indexedDBLocalPersistence, browserLocalPersistence];
+    const persistence = visit ? [browserSessionPersistence] : [indexedDBLocalPersistence, browserLocalPersistence];
     auth = initializeAuth(app, { persistence });
     // 기기 저장(오프라인 캐시): 다시 열었을 때 바뀐 것만 서버에서 받아 읽기 횟수를 아낀다.
     // 개발용 ?visit(탭마다 다른 사람), ?emu 에서는 탭끼리 섞이지 않게 메모리에만 둔다
     const localCache =
-      emu || params.has("visit") ? memoryLocalCache() : persistentLocalCache({ tabManager: persistentMultipleTabManager() });
+      emu || visit ? memoryLocalCache() : persistentLocalCache({ tabManager: persistentMultipleTabManager() });
     db = initializeFirestore(app, { localCache });
     // 개발용: ?emu 이면 로컬 에뮬레이터에 붙는다 (npm run emulators)
     if (emu) {

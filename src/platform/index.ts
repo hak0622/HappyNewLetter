@@ -1,10 +1,13 @@
 import { randomId } from "../services/id";
+import { devFlag, inToss, launchParams } from "./launch";
+import { createTossPlatform } from "./toss";
+
+export { devFlag, launchParams } from "./launch";
 
 /**
  * 앱인토스 SDK와 맞닿는 부분을 한곳에 모은 래퍼.
- * 지금은 브라우저 구현만 있다. 3단계에서 @apps-in-toss/web-framework 구현으로 바꾼다.
- * (Screen.setOrientation, share, SafeAreaInsets/SafeArea.subscribe, User.getAnonymousKey,
- *  Storage, graniteEvent backEvent, Screen.close, Device.triggerHaptic)
+ *  - 토스 앱 안: @apps-in-toss/web-framework 구현 (toss.ts)
+ *  - 그 밖(개발 중 브라우저): 아래 브라우저 구현
  */
 
 export interface Insets {
@@ -32,16 +35,16 @@ export interface Platform {
   haptic(kind: HapticKind): void;
   /** 공유하기. 공유 창을 띄웠으면 "shared", 링크를 복사했으면 "copied" */
   share(opts: { title: string; text: string; url: string }): Promise<"shared" | "copied" | "failed">;
-  /** 친구가 내 언덕에 들어올 링크 */
-  hillLink(hillId: string): string;
+  /** 친구가 내 언덕에 들어올 링크 (토스 앱에서는 토스 공유 링크) */
+  hillLink(hillId: string): Promise<string>;
 }
 
 const STORAGE_PREFIX = "haemaji:";
 
 /** ?safe=top,right,bottom,left (CSS px)로 가짜 Safe Area를 줄 수 있다 (개발용) */
 function readSafeParam(): Insets | null {
-  const raw = new URLSearchParams(location.search).get("safe");
-  if (!raw) return null;
+  if (!devFlag("safe")) return null;
+  const raw = launchParams.get("safe") ?? "";
   const [top = 0, right = 0, bottom = 0, left = 0] = raw.split(",").map((v) => Number(v) || 0);
   return { top, right, bottom, left };
 }
@@ -80,7 +83,7 @@ function createBrowserPlatform(): Platform {
     },
     async getUserKey() {
       // 개발용: ?visit 이면 탭마다 다른 사람으로 친다 (친구 응원 흉내)
-      if (new URLSearchParams(location.search).has("visit")) {
+      if (devFlag("visit")) {
         let k = sessionStorage.getItem(STORAGE_PREFIX + "visitKey");
         if (!k) {
           k = "visit-" + randomId();
@@ -142,10 +145,10 @@ function createBrowserPlatform(): Platform {
         return ok ? "copied" : "failed";
       }
     },
-    hillLink(hillId) {
+    async hillLink(hillId) {
       // 개발 중에는 같은 브라우저의 다른 탭에서 친구처럼 열리게 visit를 붙인다 (탭마다 다른 사람)
       const dev = import.meta.env.DEV;
-      const emu = new URLSearchParams(location.search).has("emu");
+      const emu = devFlag("emu");
       const visit = dev ? "&visit" + (emu ? "&emu" : "") : "";
       // 맥에서 localhost로 열어 둔 상태면, 같은 와이파이의 폰에서도 열리게 맥의 와이파이 주소로 바꾼다
       // (에뮬레이터는 이 맥에서만 열리므로 그대로 둔다)
@@ -161,10 +164,9 @@ function createBrowserPlatform(): Platform {
   };
 }
 
-export const platform: Platform = createBrowserPlatform();
+export const platform: Platform = inToss ? createTossPlatform() : createBrowserPlatform();
 
 /** 개발용: Safe Area와 프레임워크 X 버튼 위치를 화면에 표시 (?safe=... 또는 ?debug) */
 export function shouldShowSafeAreaDebug(): boolean {
-  const p = new URLSearchParams(location.search);
-  return p.has("safe") || p.has("debug");
+  return devFlag("safe") || devFlag("debug");
 }

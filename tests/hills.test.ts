@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // 흉내 저장소가 쓰는 platform.storage를 메모리로 바꾼다
 const mem = new Map<string, string>();
 vi.mock("../src/platform", () => ({
+  devFlag: () => false,
   platform: {
     storage: {
       get: async (k: string) => mem.get(k) ?? null,
