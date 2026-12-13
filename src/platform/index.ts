@@ -145,8 +145,13 @@ function createBrowserPlatform(): Platform {
     hillLink(hillId) {
       // 개발 중에는 같은 브라우저의 다른 탭에서 친구처럼 열리게 visit를 붙인다 (탭마다 다른 사람)
       const dev = import.meta.env.DEV;
-      const visit = dev ? "&visit" + (new URLSearchParams(location.search).has("emu") ? "&emu" : "") : "";
-      return `${location.origin}${location.pathname}?hill=${encodeURIComponent(hillId)}${visit}`;
+      const emu = new URLSearchParams(location.search).has("emu");
+      const visit = dev ? "&visit" + (emu ? "&emu" : "") : "";
+      // 맥에서 localhost로 열어 둔 상태면, 같은 와이파이의 폰에서도 열리게 맥의 와이파이 주소로 바꾼다
+      // (에뮬레이터는 이 맥에서만 열리므로 그대로 둔다)
+      const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+      const origin = dev && local && !emu && __DEV_LAN_HOST__ ? `${location.protocol}//${__DEV_LAN_HOST__}:${location.port}` : location.origin;
+      return `${origin}${location.pathname}?hill=${encodeURIComponent(hillId)}${visit}`;
     },
     haptic(kind) {
       const ms = kind === "light" ? 8 : kind === "medium" ? 15 : 30;
