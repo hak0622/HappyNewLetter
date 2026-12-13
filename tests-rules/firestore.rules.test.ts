@@ -1,0 +1,245 @@
+/**
+ * Firestore 보안 규칙 테스트 (에뮬레이터에서 돈다)
+ *   npm run test:rules
+ */
+import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from "@firebase/rules-unit-testing";
+import { deleteDoc, doc, getDoc, getDocs, collection, increment, serverTimestamp, setDoc, updateDoc, writeBatch, type Firestore } from "firebase/firestore";
+import { readFileSync } from "node:fs";
+import { afterAll, beforeAll, beforeEach, describe, it } from "vitest";
+
+let env: RulesTestEnvironment;
+const OWNER = "owner-uid";
+const FRIEND = "friend-uid";
+const OTHER = "other-uid";
+
+beforeAll(async () => {
+  env = await initializeTestEnvironment({
+    projectId: "demo-haemaji",
+    firestore: { rules: readFileSync("firestore.rules", "utf8"), host: "127.0.0.1", port: 8080 },
+  });
+});
+afterAll(async () => env?.cleanup());
+beforeEach(async () => env.clearFirestore());
+
+const db = (uid: string | null): Firestore => (uid ? env.authenticatedContext(uid).firestore() : env.unauthenticatedContext().firestore()) as unknown as Firestore;
+
+function hillData(owner = OWNER) {
+  return { ownerUid: owner, nickname: "해달이", character: "beom", wish: "합격하기", goal: 5, createdAt: serverTimestamp(), cheerCount: 0, hidden: false, sunriseSeen: false };
+}
+
+async function seedHill(extra: Record<string, unknown> = {}) {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore() as unknown as Firestore, "hills", "h1"), { ...hillData(), createdAt: new Date(), ...extra });
+  });
+}
+
+function cheerBatch(d: Firestore, uid: string, message = "꼭 될 거야") {
+  const b = writeBatch(d);
+  b.set(doc(d, "hills", "h1", "cheers", uid), { nickname: "친구", createdAt: serverTimestamp(), hidden: false });
+  b.set(doc(d, "hills", "h1", "messages", uid), { message });
+  b.update(doc(d, "hills", "h1"), { cheerCount: increment(1) });
+  return b;
+}
+
+describe("언덕 만들기", () => {
+  it("로그인한 사람은 자기 언덕을 만들 수 있다", async () => {
+    await assertSucceeds(setDoc(doc(db(OWNER), "hills", "h1"), hillData()));
+  });
+  it("로그인 안 하면 못 만든다", async () => {
+    await assertFails(setDoc(doc(db(null), "hills", "h1"), hillData()));
+  });
+  it("남의 uid로는 못 만든다", async () => {
+    await assertFails(setDoc(doc(db(FRIEND), "hills", "h1"), hillData(OWNER)));
+  });
+  it("소원이 20자를 넘거나 목표가 이상하면 못 만든다", async () => {
+    await assertFails(setDoc(doc(db(OWNER), "hills", "h1"), { ...hillData(), wish: "가".repeat(21) }));
+    await assertFails(setDoc(doc(db(OWNER), "hills", "h1"), { ...hillData(), goal: 3 }));
+    await assertFails(setDoc(doc(db(OWNER), "hills", "h1"), { ...hillData(), cheerCount: 99 }));
+  });
+  it("언덕 목록은 아무도 못 본다 (링크로 하나씩만)", async () => {
+    await seedHill();
+    await assertSucceeds(getDoc(doc(db(FRIEND), "hills", "h1")));
+    await assertFails(getDocs(collection(db(FRIEND), "hills")));
+  });
+});
+
+describe("응원", () => {
+  beforeEach(() => seedHill());
+
+  it("친구는 한 번 응원할 수 있다", async () => {
+    await assertSucceeds(cheerBatch(db(FRIEND), FRIEND).commit());
+  });
+  it("같은 사람이 두 번은 못 한다", async () => {
+    await assertSucceeds(cheerBatch(db(FRIEND), FRIEND).commit());
+    await assertFails(cheerBatch(db(FRIEND), FRIEND).commit());
+  });
+  it("주인은 자기 언덕에 응원 못 한다", async () => {
+    await assertFails(cheerBatch(db(OWNER), OWNER).commit());
+  });
+  it("개수만 올리거나, 응원만 따로 만들 수 없다", async () => {
+    await assertFails(updateDoc(doc(db(FRIEND), "hills", "h1"), { cheerCount: increment(1) }));
+    await assertFails(setDoc(doc(db(FRIEND), "hills", "h1", "cheers", FRIEND), { nickname: "친구", createdAt: serverTimestamp(), hidden: false }));
+    await assertFails(updateDoc(doc(db(FRIEND), "hills", "h1"), { cheerCount: increment(5) }));
+  });
+  it("남의 이름으로 응원 못 한다", async () => {
+    const d = db(FRIEND);
+    const b = writeBatch(d);
+    b.set(doc(d, "hills", "h1", "cheers", OTHER), { nickname: "친구", createdAt: serverTimestamp(), hidden: false });
+    b.set(doc(d, "hills", "h1", "messages", OTHER), { message: "가짜" });
+    b.update(doc(d, "hills", "h1"), { cheerCount: increment(1) });
+    await assertFails(b.commit());
+  });
+  it("메시지가 30자를 넘으면 못 단다", async () => {
+    await assertFails(cheerBatch(db(FRIEND), FRIEND, "가".repeat(31)).commit());
+  });
+  it("등불(닉네임)은 누구나 보지만, 메시지는 해돋이 전에는 주인도 못 본다", async () => {
+    await cheerBatch(db(FRIEND), FRIEND).commit();
+    await assertSucceeds(getDocs(collection(db(OTHER), "hills", "h1", "cheers")));
+    await assertFails(getDocs(collection(db(OWNER), "hills", "h1", "messages")));
+    await assertFails(getDocs(collection(db(OTHER), "hills", "h1", "messages")));
+    // 응원한 사람은 자기 메시지만 본다
+    await assertSucceeds(getDoc(doc(db(FRIEND), "hills", "h1", "messages", FRIEND)));
+  });
+});
+
+describe("해돋이와 모두의 하늘", () => {
+  function sunriseBatch(d: Firestore) {
+    const b = writeBatch(d);
+    b.update(doc(d, "hills", "h1"), { sunriseSeen: true, sunriseSeenAt: serverTimestamp() });
+    b.set(doc(d, "sky", "h1"), { ownerUid: OWNER, nickname: "해달이", character: "beom", wish: "합격하기", sunriseSeenAt: serverTimestamp(), reportCount: 0 });
+    return b;
+  }
+
+  it("목표를 못 채우면 해돋이를 못 본다", async () => {
+    await seedHill({ cheerCount: 4 });
+    await assertFails(sunriseBatch(db(OWNER)).commit());
+  });
+  it("목표를 채우면 주인만 해돋이를 보고 하늘에 올린다. 그 뒤 주인은 메시지를 읽는다", async () => {
+    await seedHill({ cheerCount: 5 });
+    await assertFails(sunriseBatch(db(FRIEND)).commit());
+    await assertSucceeds(sunriseBatch(db(OWNER)).commit());
+    await assertSucceeds(getDocs(collection(db(OWNER), "hills", "h1", "messages")));
+    await assertFails(getDocs(collection(db(OTHER), "hills", "h1", "messages")));
+    await assertSucceeds(getDocs(collection(db(OTHER), "sky")));
+  });
+  it("하늘에 소원을 바꿔 올릴 수 없다", async () => {
+    await seedHill({ cheerCount: 5 });
+    const d = db(OWNER);
+    const b = writeBatch(d);
+    b.update(doc(d, "hills", "h1"), { sunriseSeen: true, sunriseSeenAt: serverTimestamp() });
+    b.set(doc(d, "sky", "h1"), { ownerUid: OWNER, nickname: "해달이", character: "beom", wish: "다른 소원", sunriseSeenAt: serverTimestamp(), reportCount: 0 });
+    await assertFails(b.commit());
+  });
+  it("신고는 한 사람 한 번만 개수를 올린다", async () => {
+    await seedHill({ cheerCount: 5 });
+    await sunriseBatch(db(OWNER)).commit();
+    const report = (d: Firestore, uid: string) => {
+      const b = writeBatch(d);
+      b.set(doc(d, "reports", `h1_${uid}`), { targetId: "h1", kind: "hill", reporterUid: uid, createdAt: serverTimestamp() });
+      b.update(doc(d, "sky", "h1"), { reportCount: increment(1) });
+      return b;
+    };
+    await assertSucceeds(report(db(FRIEND), FRIEND).commit());
+    await assertFails(report(db(FRIEND), FRIEND).commit());
+    await assertFails(updateDoc(doc(db(OTHER), "sky", "h1"), { reportCount: increment(1) }));
+  });
+});
+
+describe("받은 응원 숨기기", () => {
+  it("주인만 숨길 수 있다", async () => {
+    await seedHill();
+    await cheerBatch(db(FRIEND), FRIEND).commit();
+    await assertFails(updateDoc(doc(db(OTHER), "hills", "h1", "cheers", FRIEND), { hidden: true }));
+    const d = db(OWNER);
+    const b = writeBatch(d);
+    b.update(doc(d, "hills", "h1", "cheers", FRIEND), { hidden: true });
+    b.update(doc(d, "hills", "h1"), { cheerCount: increment(-1) });
+    await assertSucceeds(b.commit());
+  });
+});
+
+describe("같은 소원", () => {
+  function press(d: Firestore, uid: string, exists: boolean) {
+    const b = writeBatch(d);
+    b.set(doc(d, "same", "seed-dal-3", "by", uid), {});
+    if (exists) b.update(doc(d, "same", "seed-dal-3"), { count: increment(1) });
+    else b.set(doc(d, "same", "seed-dal-3"), { count: 1 });
+    return b;
+  }
+  function unpress(d: Firestore, uid: string) {
+    const b = writeBatch(d);
+    b.delete(doc(d, "same", "seed-dal-3", "by", uid));
+    b.update(doc(d, "same", "seed-dal-3"), { count: increment(-1) });
+    return b;
+  }
+
+  it("한 사람 한 번 누르고, 취소할 수 있다", async () => {
+    await assertSucceeds(press(db(FRIEND), FRIEND, false).commit());
+    await assertSucceeds(press(db(OTHER), OTHER, true).commit());
+    await assertFails(press(db(FRIEND), FRIEND, true).commit());
+    await assertSucceeds(unpress(db(FRIEND), FRIEND).commit());
+    await assertFails(unpress(db(FRIEND), FRIEND).commit());
+  });
+  it("개수만 마음대로 바꿀 수 없다", async () => {
+    await press(db(FRIEND), FRIEND, false).commit();
+    await assertFails(updateDoc(doc(db(OTHER), "same", "seed-dal-3"), { count: 100 }));
+    await assertFails(updateDoc(doc(db(OTHER), "same", "seed-dal-3"), { count: increment(1) }));
+    await assertFails(deleteDoc(doc(db(FRIEND), "same", "seed-dal-3")));
+  });
+});
+
+describe("글자 수와 빈칸 (앱 입력칸과 같은 기준)", () => {
+  it("한글·이모지 20자 소원은 되고 21자는 안 된다", async () => {
+    await assertSucceeds(setDoc(doc(db(OWNER), "hills", "k20"), { ...hillData(), wish: "가".repeat(20) }));
+    await assertSucceeds(setDoc(doc(db(OWNER), "hills", "e20"), { ...hillData(), wish: "🎉".repeat(20) }));
+    await assertFails(setDoc(doc(db(OWNER), "hills", "e21"), { ...hillData(), wish: "🎉".repeat(21) }));
+  });
+  it("공백만 있는 닉네임·소원·메시지는 안 된다", async () => {
+    await assertFails(setDoc(doc(db(OWNER), "hills", "b1"), { ...hillData(), wish: "   " }));
+    await assertFails(setDoc(doc(db(OWNER), "hills", "b2"), { ...hillData(), nickname: " " }));
+    await seedHill();
+    await assertFails(cheerBatch(db(FRIEND), FRIEND, "   ").commit());
+  });
+  it("없는 캐릭터로는 못 만든다", async () => {
+    await assertFails(setDoc(doc(db(OWNER), "hills", "c1"), { ...hillData(), character: "dragon" }));
+  });
+});
+
+describe("빈 곳 보강", () => {
+  it("숨긴 언덕에는 응원을 못 단다", async () => {
+    await seedHill({ hidden: true });
+    await assertFails(cheerBatch(db(FRIEND), FRIEND).commit());
+  });
+  it("주인이 개수를 0 아래로 못 내린다", async () => {
+    await seedHill();
+    await assertFails(updateDoc(doc(db(OWNER), "hills", "h1"), { cheerCount: increment(-1) }));
+  });
+  it("같은 소원은 하늘에 있는 소원과 씨앗 소원에만 누른다", async () => {
+    const pressNew = (id: string) => {
+      const d = db(FRIEND);
+      const b = writeBatch(d);
+      b.set(doc(d, "same", id, "by", FRIEND), {});
+      b.set(doc(d, "same", id), { count: 1 });
+      return b.commit();
+    };
+    await assertFails(pressNew("아무거나"));
+    await assertFails(pressNew("h1")); // 아직 하늘에 없는 언덕
+    await assertSucceeds(pressNew("seed-beom-7"));
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore() as unknown as Firestore, "sky", "h1"), { ownerUid: OWNER, reportCount: 0 });
+    });
+    await assertSucceeds(pressNew("h1"));
+  });
+  it("남의 응원 등불·메시지는 고치거나 지울 수 없다", async () => {
+    await seedHill();
+    await cheerBatch(db(FRIEND), FRIEND).commit();
+    await assertFails(updateDoc(doc(db(FRIEND), "hills", "h1", "messages", FRIEND), { message: "바꿈" }));
+    await assertFails(deleteDoc(doc(db(OWNER), "hills", "h1", "cheers", FRIEND)));
+    await assertFails(deleteDoc(doc(db(OWNER), "hills", "h1")));
+    await assertFails(updateDoc(doc(db(OWNER), "hills", "h1"), { wish: "바꾼 소원" }));
+    await assertFails(updateDoc(doc(db(OWNER), "hills", "h1"), { hidden: true }));
+  });
+  it("신고 내용은 아무도 못 읽는다", async () => {
+    await assertFails(getDocs(collection(db(OWNER), "reports")));
+  });
+});

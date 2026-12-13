@@ -5,3 +5,10 @@ dist
 .env.*
 !.env.example
 .DS_Store
+
+# Firebase 에뮬레이터 로그
+firestore-debug.log
+firebase-debug.log
+
+# 기획용 큰 미리보기 GIF (내 컴퓨터에만 보관)
+docs/mockups/*.gif
