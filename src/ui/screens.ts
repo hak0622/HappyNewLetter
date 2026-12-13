@@ -70,17 +70,23 @@ export function inputField(opts: {
     spellcheck: false,
     enterKeyHint: opts.enterKeyHint,
   });
-  // maxLength는 UTF-16 단위라 이모지에서 어긋남 → 넉넉히 두고 글자 수로 검사
-  input.maxLength = opts.max * 2;
-  const count = h("span", { class: "count" });
+  const count = h("span", { class: "count", ariaHidden: "true" });
   const error = h("p", { class: "error", role: "alert" });
   const update = () => {
-    count.textContent = `${countChars(input.value)}/${opts.max}`;
+    const n = countChars(input.value);
+    // 브라우저가 입력 자체를 막도록 maxLength를 맞춘다.
+    // maxLength는 UTF-16 단위라 이모지처럼 두 칸짜리 글자가 있으면 그만큼 더 허용한다
+    input.maxLength = opts.max + Math.max(0, input.value.length - n);
+    // 한글 조합 중에 잠깐 넘친 글자는 조합이 끝나면 잘리므로, 숫자는 최대치를 넘겨 보여 주지 않는다
+    const shown = Math.min(n, opts.max);
+    count.textContent = `${shown}/${opts.max}`;
+    count.classList.toggle("full", shown >= opts.max);
     error.textContent = "";
   };
   // 글자 수를 넘으면 잘라 낸다. 한글 조합 중에 자르면 글자가 깨지므로 조합이 끝난 뒤에 자른다
   const clamp = () => {
-    const cut = limitChars(input.value, opts.max);
+    // 브라우저가 글자 수 제한으로 이모지를 반으로 자르면 깨진 반쪽을 지운다
+    const cut = limitChars(input.value, opts.max).replace(/[\uD800-\uDBFF]$/, "");
     if (cut !== input.value) input.value = cut;
     update();
   };

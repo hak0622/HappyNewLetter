@@ -235,8 +235,8 @@ button {
 }
 
 .field {
+  position: relative;
   display: flex;
-  gap: 8px;
   align-items: center;
   margin: 0 auto;
 }
@@ -260,10 +260,24 @@ button {
   border-color: var(--gold);
 }
 
-.count {
-  min-width: 44px;
+/* 글자 수: 입력칸 안쪽 오른쪽 */
+.field input {
+  padding-right: 64px;
+}
+
+.field .count {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
   font-size: 13px;
-  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.5);
+  pointer-events: none;
+}
+
+.field .count.full {
+  color: var(--gold);
 }
 
 .error {
