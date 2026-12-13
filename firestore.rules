@@ -3,7 +3,7 @@ rules_version = '2';
 // 해맞이 소원길 보안 규칙
 // - 사람 구분: Firebase 익명 로그인 uid (화면에 로그인 창은 없다)
 // - hills/{id}            언덕. 링크를 아는 사람만 하나씩 읽을 수 있고, 목록 조회는 막는다
-// - hills/{id}/cheers/{uid}   응원 등불 (닉네임만, 공개). 문서 id = 응원한 사람 uid → 한 사람 한 번
+// - hills/{id}/cheers/{uid}   응원 등불 (닉네임만, 공개). 문서 id = 응원한 사람 uid → 한 사람 한 번 (취소하면 다시 달 수 있다)
 // - hills/{id}/messages/{uid} 응원 메시지 본문. 주인만, 해돋이를 본 뒤에만 읽는다
 // - sky/{id}              모두의 하늘에 올라간 소원 (해돋이를 본 언덕만, 공개)
 // - same/{targetId}       "같은 소원" 개수,  same/{targetId}/by/{uid} 누른 사람
@@ -40,6 +40,7 @@ service cloud.firestore {
       // 1) 친구: 응원을 달면서 개수를 1 올린다 (같은 묶음에서 응원 문서를 새로 만들 때만)
       // 2) 주인: 목표를 채우면 해돋이를 봤다고 표시 (한 번만)
       // 3) 주인: 받은 응원을 숨기면 개수를 1 내린다
+      // 4) 친구: 자기 응원을 취소하면 개수를 1 내린다 (같은 묶음에서 숨기지 않은 자기 응원 문서를 지울 때만)
       allow update: if signedIn() && (
         (
           resource.data.ownerUid != uid()
@@ -59,6 +60,14 @@ service cloud.firestore {
           && changed().hasOnly(['cheerCount'])
           && resource.data.cheerCount > 0
           && request.resource.data.cheerCount == resource.data.cheerCount - 1
+        ) || (
+          resource.data.ownerUid != uid()
+          && changed().hasOnly(['cheerCount'])
+          && resource.data.cheerCount > 0
+          && request.resource.data.cheerCount == resource.data.cheerCount - 1
+          && exists(/databases/$(database)/documents/hills/$(hillId)/cheers/$(uid()))
+          && get(/databases/$(database)/documents/hills/$(hillId)/cheers/$(uid())).data.hidden == false
+          && !existsAfter(/databases/$(database)/documents/hills/$(hillId)/cheers/$(uid()))
         )
       );
       allow delete: if false;
@@ -81,7 +90,12 @@ service cloud.firestore {
           && changed().hasOnly(['hidden'])
           && resource.data.hidden == false
           && request.resource.data.hidden == true;
-        allow delete: if false;
+        // 응원한 사람만 자기 응원을 취소한다 (메시지도 같이 지우고 개수를 1 내린다). 주인이 숨긴 응원은 못 지운다
+        allow delete: if signedIn()
+          && cheerUid == uid()
+          && resource.data.hidden == false
+          && !existsAfter(/databases/$(database)/documents/hills/$(hillId)/messages/$(uid()))
+          && getAfter(hillPath(hillId)).data.cheerCount == get(hillPath(hillId)).data.cheerCount - 1;
       }
 
       match /messages/{cheerUid} {
@@ -95,7 +109,11 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['message'])
           && text(request.resource.data.message, 1, 30)
           && existsAfter(/databases/$(database)/documents/hills/$(hillId)/cheers/$(uid()));
-        allow update, delete: if false;
+        allow update: if false;
+        // 응원을 취소할 때 자기 메시지도 함께 지운다
+        allow delete: if signedIn()
+          && cheerUid == uid()
+          && !existsAfter(/databases/$(database)/documents/hills/$(hillId)/cheers/$(uid()));
       }
     }
 

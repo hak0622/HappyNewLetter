@@ -1,7 +1,7 @@
 import "./style.css";
 import { isCharacterId, type CharacterId } from "./data/characters";
 import { platform, shouldShowSafeAreaDebug, type Insets } from "./platform";
-import type { Goal, Hill } from "./services/hills";
+import { hasCheered, type Goal, type Hill } from "./services/hills";
 import { hills, initStore, usingFirebase } from "./services/store";
 import { loadPrefs, prefs, updatePrefs } from "./services/prefs";
 import { $, h, toast } from "./ui/dom";
@@ -128,19 +128,25 @@ function goGoal(): void {
 }
 
 /* ---------- 언덕 ---------- */
-function openHill(hill: Hill, mode: "owner" | "friend"): void {
+/** 언덕 화면에서 뒤로 가면 갈 곳 (모두의 소원에서 들어왔을 때만) */
+let hillBack: (() => void) | null = null;
+
+function openHill(hill: Hill, mode: "owner" | "friend", back?: () => void): void {
   stopWatch();
   current = hill;
   stage = mode === "owner" ? "hill" : "friend";
+  hillBack = back ?? null;
   view = showHill(hill, {
     mode,
     myKey,
     myNickname: nickname,
     dev: DEV,
     hasMine: !!prefs().myHillId && mode === "friend",
+    back: back ? { label: "모두의 소원", go: back } : undefined,
     actions: {
       share: () => void shareHill(hill),
-      toSky: () => void goSky(() => openHill(current ?? hill, mode)),
+      // 모두의 소원에서 왔으면 그대로 돌아가고, 아니면 이 언덕으로 돌아올 수 있게 연다
+      toSky: () => (back ? back() : void goSky(() => openHill(current ?? hill, mode))),
       newWish: () => goWish(),
       makeMine: () => void makeMine(),
       cheer: async (nick, message) => {
@@ -149,6 +155,12 @@ function openHill(hill: Hill, mode: "owner" | "friend"): void {
           await updatePrefs({ nickname: nick });
         }
         current = await hills.addCheer(hill.id, { fromKey: myKey, nickname: nick, message });
+        await rememberCheered(hill.id);
+        return current;
+      },
+      uncheer: async () => {
+        current = await hills.removeCheer(hill.id, myKey);
+        await forgetCheered(hill.id);
         return current;
       },
       sunriseSeen: async () => (current = await hills.markSunriseSeen(hill.id)),
@@ -209,6 +221,15 @@ async function addFakeCheer(hillId: string): Promise<Hill> {
 }
 
 /* ---------- 모두의 소원 ---------- */
+async function forgetCheered(hillId: string): Promise<void> {
+  await updatePrefs({ cheeredIds: prefs().cheeredIds.filter((id) => id !== hillId) });
+}
+
+async function rememberCheered(hillId: string): Promise<void> {
+  const ids = prefs().cheeredIds;
+  if (!ids.includes(hillId)) await updatePrefs({ cheeredIds: [...ids, hillId].slice(-200) });
+}
+
 /** 같은 소원 개수 (+ ?demo 이면 화면 확인용 예시 개수) */
 function sameCount(id: string): number {
   return demoSameCount(id, DEV && params.has("demo")) + (sameCounts[id] ?? 0);
@@ -231,9 +252,32 @@ async function goSky(back: () => void): Promise<void> {
   sameCounts = await hills.sameCounts(items.map((it) => it.id)).catch(() => ({}));
   showSky(items, {
     back: () => skyBack(),
-    visit: (hl) => {
-      skyBack = () => void goSky(back);
-      openHill(hl, hl.ownerKey === myKey ? "owner" : "friend");
+    visit: async (hl) => {
+      // 모두의 소원 목록은 몇 분 전 것일 수 있다 → 방금 단 응원까지 보이게 새로 읽는다
+      const fresh = (await hills.get(hl.id).catch(() => null)) ?? hl;
+      // 언덕에서 돌아오면 원래 모두의 소원 (그 화면의 돌아갈 곳도 그대로)
+      openHill(fresh, fresh.ownerKey === myKey ? "owner" : "friend", () => void goSky(back));
+    },
+    canCheer: () => !!prefs().myHillId && !!nickname,
+    hasCheered: (id) => prefs().cheeredIds.includes(id),
+    cheer: async (hl, message) => {
+      try {
+        await hills.addCheer(hl.id, { fromKey: myKey, nickname, message });
+      } catch (e) {
+        // 다른 기기에서 이미 단 응원이면, 다음부터 "응원을 달았어요"로 보이게 기억해 둔다
+        const now = await hills.get(hl.id).catch(() => null);
+        if (now && hasCheered(now, myKey)) await rememberCheered(hl.id);
+        throw e;
+      }
+      await rememberCheered(hl.id);
+    },
+    uncheer: async (hl) => {
+      await hills.removeCheer(hl.id, myKey);
+      await forgetCheered(hl.id);
+    },
+    makeMine: () => {
+      void updatePrefs({ welcomed: true });
+      goCharacter();
     },
     isSame: (id) => prefs().sameIds.includes(id),
     sameCount,
@@ -307,6 +351,11 @@ function onBack(): void {
       break;
     case "sky":
       skyBack();
+      break;
+    case "hill":
+    case "friend":
+      if (hillBack) hillBack();
+      else void requestExit();
       break;
     default:
       void requestExit();

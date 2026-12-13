@@ -12,7 +12,7 @@ import {
 } from "../services/hills";
 import { isPopular } from "../services/sameWish";
 import { charSprite, h, toast } from "./dom";
-import { click, inputField, mountBase, pushOverlay } from "./screens";
+import { click, confirmDialog, inputField, mountBase, pushOverlay } from "./screens";
 
 /**
  * 내 해돋이 언덕 (주인) / 친구 언덕 (링크로 들어온 사람) 화면.
@@ -26,6 +26,8 @@ export interface HillViewActions {
   makeMine(): void;
   /** 친구가 응원을 단다. 성공하면 바뀐 언덕을 돌려준다 */
   cheer(nickname: string, message: string): Promise<Hill>;
+  /** 친구가 자기 응원을 취소한다 */
+  uncheer(): Promise<Hill>;
   sunriseSeen(): Promise<Hill>;
   hideCheer(c: Cheer): Promise<Hill>;
   /** 이 소원의 "같은 소원" 개수 */
@@ -59,6 +61,8 @@ export function showHill(
     dev: boolean;
     /** 이미 내 언덕이 있으면 친구 화면에서 "나도 언덕 만들기" 대신 "내 언덕 보러 가기" */
     hasMine: boolean;
+    /** 모두의 소원에서 들어왔으면 왼쪽 위에 돌아가기 버튼 */
+    back?: { label: string; go: () => void };
     actions: HillViewActions;
   },
 ): HillView {
@@ -97,7 +101,12 @@ export function showHill(
   const top = h(
     "div",
     { class: "hill-top" },
-    h("div", { class: "hill-title" }, h("span", { class: "owner-name" })),
+    h(
+      "div",
+      { class: "hill-title" },
+      opts.back ? h("button", { class: "chip hill-back", textContent: `← ${opts.back.label}`, onclick: click(opts.back.go) }) : null,
+      h("span", { class: "owner-name" }),
+    ),
     h("div", { class: "progress" }, h("div", { class: "bar" }, bar), h("div", { class: "count" }, "응원 ", count)),
     subline,
     wishLine,
@@ -201,10 +210,10 @@ export function showHill(
       const row = h("div", { class: "sub-actions" });
       if (canSeeSunrise(hill)) {
         bottom.append(ctaRow(btn("해돋이 보러 가기", () => void playSunrise(), "btn sunrise-btn")));
-        row.append(btn("응원 더 받기", a.share, "chip"));
+        row.append(btn("응원 더 받기", a.share, "link-btn"));
       } else if (hill.sunriseSeenAt) {
         bottom.append(ctaRow(btn(`받은 응원 보기 (${visibleCheers(hill).length})`, () => openMessages(false))));
-        row.append(btn("응원 더 받기", a.share, "chip"), btn("새 소원 빌기", a.newWish, "chip"));
+        row.append(btn("응원 더 받기", a.share, "link-btn"), h("span", { class: "dot", ariaHidden: "true", textContent: "·" }), btn("새 소원 빌기", a.newWish, "link-btn"));
       } else {
         bottom.append(ctaRow(btn("내 소원 응원 받기", a.share)));
       }
@@ -214,10 +223,40 @@ export function showHill(
         bottom.append(fake);
       }
     } else {
+      // 친구 화면: 할 일 하나만 크게. 모두의 소원에서 왔으면 왼쪽 위 "← 모두의 소원"이 있으니 아래에는 두지 않는다
       const done = hasCheered(hill, opts.myKey);
-      const main = btn(done ? "응원을 달았어요 ✓" : "응원 메시지 남기기", openCheerForm);
-      main.disabled = done;
-      bottom.append(ctaRow(main), h("div", { class: "sub-actions" }, btn(opts.hasMine ? "내 언덕 보러 가기" : "나도 언덕 만들기", a.makeMine, "chip")));
+      const mineHidden = hill.cheers.some((c) => c.fromKey === opts.myKey && c.hidden);
+      const wrap = (main: HTMLElement) => (opts.back ? main : ctaRow(main));
+      const mineLabel = opts.hasMine ? "내 언덕 보러 가기" : "나도 소원 빌기";
+      if (done) {
+        // 응원을 단 뒤: 상태는 한 줄로, 큰 버튼은 다음에 할 일 (내 언덕으로)
+        bottom.append(
+          h(
+            "div",
+            { class: "cheer-status" },
+            h("span", { textContent: "✓ 응원 등불을 달았어요" }),
+            mineHidden ? null : h("button", { class: "link-btn", textContent: "응원 취소", onclick: click(() => void cancelCheer()) }),
+          ),
+          wrap(btn(mineLabel, a.makeMine)),
+        );
+      } else {
+        bottom.append(
+          wrap(btn("응원 메시지 남기기", openCheerForm)),
+          h("div", { class: "sub-actions" }, h("button", { class: "link-btn", textContent: mineLabel, onclick: click(a.makeMine) })),
+        );
+      }
+    }
+  }
+
+  async function cancelCheer(): Promise<void> {
+    const ok = await confirmDialog({ title: "응원을 취소할까요?", ok: "취소하기", cancel: "그대로 두기" });
+    if (!ok) return;
+    try {
+      hill = await a.uncheer();
+      renderAll();
+      toast("응원을 취소했어요");
+    } catch (e) {
+      toast((e as Error).message || "응원을 취소하지 못했어요. 잠시 후 다시 시도해 주세요");
     }
   }
 

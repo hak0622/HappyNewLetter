@@ -68,6 +68,8 @@ export interface HillStore {
   get(id: string): Promise<Hill | null>;
   create(input: Omit<Hill, "id" | "createdAt" | "cheers">): Promise<Hill>;
   addCheer(hillId: string, cheer: Omit<Cheer, "id" | "createdAt">): Promise<Hill>;
+  /** 내가 단 응원 취소 (주인이 숨긴 응원은 취소할 수 없다) */
+  removeCheer(hillId: string, fromKey: string): Promise<Hill>;
   markSunriseSeen(hillId: string): Promise<Hill>;
   /** 모두의 소원: 해돋이를 본 언덕 (최근 순) */
   listSky(): Promise<Hill[]>;
@@ -128,6 +130,15 @@ export class LocalHillStore implements HillStore {
       if (h.ownerKey === cheer.fromKey) throw new Error("내 언덕에는 응원을 달 수 없어요");
       if (hasCheered(h, cheer.fromKey)) throw new Error("이미 응원을 달았어요");
       h.cheers.push({ ...cheer, id: randomId(8), createdAt: this.now() });
+    });
+  }
+
+  removeCheer(hillId: string, fromKey: string): Promise<Hill> {
+    return this.update(hillId, (h) => {
+      const c = h.cheers.find((x) => x.fromKey === fromKey);
+      if (!c) throw new Error("취소할 응원이 없어요");
+      if (c.hidden) throw new Error("취소할 수 없는 응원이에요");
+      h.cheers = h.cheers.filter((x) => x !== c);
     });
   }
 

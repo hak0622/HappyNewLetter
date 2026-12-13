@@ -1,22 +1,34 @@
 import { getCharacter } from "../data/characters";
 import { SEED_NICKNAME } from "../data/seedWishes";
+import { CHEER_MAX, checkCheer } from "../services/filter";
 import { visibleCheers, type Hill } from "../services/hills";
 import { glowLevel } from "../services/sameWish";
 import { laneItems, type LaneItem, type SkyItem } from "../services/skyItems";
 import { charSprite, h, toast } from "./dom";
-import { click, mountBase, pushOverlay } from "./screens";
+import { click, confirmDialog, inputField, mountBase, pushOverlay } from "./screens";
 
 /**
  * 모두의 소원: 해돋이를 본 소원과 미리 준비한 씨앗 소원이 등불로 떠 있다.
- * 등불을 누르면 소원을 크게 보고, 응원하거나 "같은 소원"을 누를 수 있다.
+ * 등불을 누르면 소원 카드가 열린다. 카드 오른쪽 위 하트로 "같은 소원"을 누르고, 카드 안에서 바로 응원 메시지를 남긴다.
+ * 응원은 내 언덕이 있는 사람만 남길 수 있다 (먼저 구경하러 온 사람에게는 언덕 만들기를 권한다).
  * 위쪽 흐름(레인)에는 "같은 소원"을 받은 소원이 먼저 오르고, 모자라면 준비한 소원으로 채운다(가짜 숫자는 없다).
  * "같은 소원"을 많이 받은 소원은 등불이 더 크고 밝게 빛난다. 순위 번호는 매기지 않는다.
  */
 
 export interface SkyActions {
   back(): void;
-  /** 그 언덕에 응원하러 가기 */
+  /** 그 언덕 보러 가기 */
   visit(hill: Hill): void;
+  /** 내 언덕이 있어서 응원을 남길 수 있는지 */
+  canCheer(): boolean;
+  /** 이 언덕에 이미 응원을 달았는지 */
+  hasCheered(hillId: string): boolean;
+  /** 응원 메시지 남기기 (실패하면 이유를 담은 오류) */
+  cheer(hill: Hill, message: string): Promise<void>;
+  /** 내가 단 응원 취소 */
+  uncheer(hill: Hill): Promise<void>;
+  /** 내 언덕 만들러 가기 */
+  makeMine(): void;
   isSame(id: string): boolean;
   toggleSame(id: string): boolean;
   /** 같은 소원 개수 (내가 누른 것 포함) */
@@ -107,17 +119,18 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
   let close = () => {};
   // 캐릭터 전체 모습 (움직이지 않는 첫 프레임)
   const face = h("span", { class: "char-still" }, charSprite(it.character, 84));
-  const same = h("button", { class: "btn secondary" });
-  const sameInfo = h("p", { class: "same-count" });
+
+  // 오른쪽 위 하트: "같은 소원" (내 소원에는 없다)
+  const heart = h("button", { class: "same-heart", type: "button" });
   const renderSame = () => {
     const on = actions.isSame(it.id);
-    same.textContent = on ? "♥ 같은 소원이에요" : "♡ 나도 같은 소원";
-    same.classList.toggle("on", on);
     const n = actions.sameCount(it.id);
-    sameInfo.textContent = n > 0 ? `♥ ${n}명이 같은 소원을 빌고 있어요` : "";
-    sameInfo.hidden = n === 0;
+    heart.replaceChildren(h("b", { textContent: `${on ? "♥" : "♡"} ${n}` }), h("span", { textContent: "같은 소원" }));
+    heart.classList.toggle("on", on);
+    heart.setAttribute("aria-pressed", String(on));
+    heart.setAttribute("aria-label", `나도 같은 소원, 지금 ${n}명`);
   };
-  same.onclick = click(() => {
+  heart.onclick = click(() => {
     const on = actions.toggleSame(it.id);
     renderSame();
     onChange();
@@ -125,12 +138,84 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
   });
   renderSame();
 
-  const buttons: HTMLElement[] = [];
-  if (!it.mine) buttons.push(same);
-  if (it.hill && !it.mine) {
+  // 응원 칸: 다른 사람의 진짜 소원에만
+  const cheerBox = h("div", { class: "detail-cheer" });
+  const locked = !it.mine && !actions.canCheer();
+  // 언덕이 없는 사람에게: 나도 소원을 빌어 보자는 안내
+  const invite = h(
+    "div",
+    { class: "wish-invite" },
+    h("b", { textContent: "나도 새해 소원을 빌어 볼까요?" }),
+    h("span", { textContent: "친구들의 응원이 모이면 내 언덕에도 해가 떠요" }),
+    h("button", { class: "btn", textContent: "나도 소원 빌기", onclick: click(() => (close(), actions.makeMine())) }),
+  );
+  const renderCheer = () => {
     const hl = it.hill;
-    buttons.push(h("button", { class: "btn", textContent: "응원 메시지 남기기", onclick: click(() => (close(), actions.visit(hl))) }));
-  }
+    if (it.mine) return cheerBox.replaceChildren();
+    // 언덕이 없는 사람: 응원 칸은 한 줄로 잠가서 보여 주고, 아래 안내는 "내 소원"을 빌고 싶게 만든다
+    if (locked) {
+      const send = h("span", { class: "cheer-pill-send" });
+      send.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 11.5 20 4l-7.5 17-2.2-7.3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
+      const pill = h(
+        "button",
+        { class: "cheer-pill", type: "button", ariaLabel: "응원 남기기 (내 소원을 빌면 열려요)" },
+        h("span", { ariaHidden: "true", textContent: "🔒" }),
+        h("span", { class: "cheer-pill-text", textContent: "내 소원을 빌면 응원도 남길 수 있어요" }),
+        send,
+      );
+      pill.onclick = click(() => {
+        invite.classList.remove("nudge");
+        void invite.offsetWidth;
+        invite.classList.add("nudge");
+      });
+      return cheerBox.replaceChildren(pill);
+    }
+    // 준비한 소원은 받을 주인이 없어서 응원 칸 대신 하트를 권한다
+    if (!hl) {
+      return cheerBox.replaceChildren(
+        h("p", { class: "seed-note", textContent: "미리 준비한 소원이라 응원을 받을 사람이 없어요. 오른쪽 위 ♡ 같은 소원으로 마음을 보태 주세요" }),
+      );
+    }
+    if (actions.hasCheered(hl.id)) {
+      const undo = h("button", { class: "link-btn cheer-undo", textContent: "응원 취소" });
+      undo.onclick = click(async () => {
+        const ok = await confirmDialog({ title: "응원을 취소할까요?", ok: "취소하기", cancel: "그대로 두기" });
+        if (!ok) return;
+        undo.disabled = true;
+        try {
+          await actions.uncheer(hl);
+          toast("응원을 취소했어요");
+          renderCheer();
+        } catch (e) {
+          undo.disabled = false;
+          toast((e as Error).message || "응원을 취소하지 못했어요. 잠시 후 다시 시도해 주세요");
+        }
+      });
+      return cheerBox.replaceChildren(h("p", { class: "cheer-done", textContent: "등불에 담겨 바로 전해졌어요 ✓" }), undo);
+    }
+    const msg = inputField({ value: "", max: CHEER_MAX, placeholder: "예: 꼭 이룰 거예요!", enterKeyHint: "send", onEnter: () => void send() });
+    const sendBtn = h("button", { class: "btn", textContent: "응원 등불 달기" });
+    const send = async () => {
+      if (sendBtn.disabled) return;
+      const r = checkCheer(msg.input.value);
+      if (!r.ok) return void (msg.error.textContent = r.reason);
+      sendBtn.disabled = true;
+      sendBtn.textContent = "다는 중…";
+      try {
+        await actions.cheer(hl, msg.input.value.trim());
+        toast(`${it.nickname}님에게 응원 등불을 달았어요`);
+        renderCheer();
+      } catch (e) {
+        msg.error.textContent = (e as Error).message || "응원을 달지 못했어요. 잠시 후 다시 시도해 주세요";
+        sendBtn.disabled = false;
+        sendBtn.textContent = "응원 등불 달기";
+      }
+    };
+    sendBtn.onclick = click(() => void send());
+    cheerBox.replaceChildren(msg.wrap, msg.error, sendBtn);
+  };
+  renderCheer();
+
   const ch = getCharacter(it.character);
   const meta: string[] = [`${ch.name} · ${ch.meaning}`];
   if (it.hill && visibleCheers(it.hill).length > 0) meta.push(`응원 ${visibleCheers(it.hill).length}개`);
@@ -147,20 +232,25 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
         })
       : null;
 
+  const visit =
+    it.hill && !it.mine
+      ? h("button", { class: "link-btn", textContent: "언덕 보러 가기", onclick: click(() => (close(), actions.visit(it.hill!))) })
+      : null;
   const el = h(
     "section",
     { class: "screen dim" },
     h(
       "div",
       { class: "panel sky-detail" },
+      it.mine ? null : heart,
       face,
       h("p", { class: "detail-nick", textContent: it.mine ? `${it.nickname} (나)` : it.nickname }),
       h("p", { class: "detail-wish", textContent: it.wish }),
-      sameInfo,
       h("p", { class: "notice", textContent: meta.join(" · ") }),
       it.seed && it.nickname === SEED_NICKNAME ? h("p", { class: "notice", textContent: "해맞이 소원이 미리 준비한 소원이에요" }) : null,
-      h("div", { class: "actions" }, ...buttons),
-      h("div", { class: "detail-foot" }, h("button", { class: "link-btn", textContent: "닫기", onclick: click(() => close()) }), report),
+      cheerBox,
+      locked ? invite : null,
+      h("div", { class: "detail-foot" }, h("button", { class: "link-btn", textContent: "닫기", onclick: click(() => close()) }), visit, report),
     ),
   );
   el.addEventListener("click", (e) => e.target === el && close());

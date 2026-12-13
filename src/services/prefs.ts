@@ -9,6 +9,8 @@ export interface Prefs {
   myHillId: string | null;
   /** 모두의 소원에서 "같은 소원"을 누른 소원 id */
   sameIds: string[];
+  /** 응원을 단 언덕 id (모두의 소원 카드에서 "응원을 달았어요"로 보여 준다) */
+  cheeredIds: string[];
   /** 처음 소개 화면을 보고 시작했는지 */
   welcomed: boolean;
 }
@@ -21,6 +23,7 @@ const DEFAULTS: Prefs = {
   character: null,
   myHillId: null,
   sameIds: [],
+  cheeredIds: [],
   welcomed: false,
 };
 

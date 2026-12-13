@@ -145,6 +145,57 @@ describe("해돋이와 모두의 하늘", () => {
   });
 });
 
+function cancelBatch(d: Firestore, uid: string) {
+  const b = writeBatch(d);
+  b.delete(doc(d, "hills", "h1", "cheers", uid));
+  b.delete(doc(d, "hills", "h1", "messages", uid));
+  b.update(doc(d, "hills", "h1"), { cheerCount: increment(-1) });
+  return b;
+}
+
+describe("응원 취소", () => {
+  beforeEach(() => seedHill());
+
+  it("응원한 사람은 취소하고 다시 달 수 있다", async () => {
+    await cheerBatch(db(FRIEND), FRIEND).commit();
+    await assertSucceeds(cancelBatch(db(FRIEND), FRIEND).commit());
+    let count: unknown;
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      count = (await getDoc(doc(ctx.firestore() as unknown as Firestore, "hills", "h1"))).data()?.cheerCount;
+    });
+    if (count !== 0) throw new Error(`개수가 0으로 돌아와야 한다 (지금 ${String(count)})`);
+    await assertSucceeds(cheerBatch(db(FRIEND), FRIEND).commit());
+  });
+  it("남의 응원은 취소 못 한다 (주인도)", async () => {
+    await cheerBatch(db(FRIEND), FRIEND).commit();
+    await assertFails(cancelBatch(db(OTHER), FRIEND).commit());
+    await assertFails(cancelBatch(db(OWNER), FRIEND).commit());
+  });
+  it("응원 없이 개수만 내리거나, 개수를 두고 지우기만 할 수 없다", async () => {
+    await cheerBatch(db(FRIEND), FRIEND).commit();
+    await cheerBatch(db(OTHER), OTHER).commit();
+    await assertFails(updateDoc(doc(db(FRIEND), "hills", "h1"), { cheerCount: increment(-1) }));
+    await assertFails(deleteDoc(doc(db(FRIEND), "hills", "h1", "cheers", FRIEND)));
+    await assertFails(deleteDoc(doc(db(FRIEND), "hills", "h1", "messages", FRIEND)));
+    const d = db(FRIEND);
+    const b = writeBatch(d);
+    b.delete(doc(d, "hills", "h1", "cheers", FRIEND));
+    b.delete(doc(d, "hills", "h1", "messages", FRIEND));
+    b.update(doc(d, "hills", "h1"), { cheerCount: increment(-2) });
+    await assertFails(b.commit());
+  });
+  it("주인이 숨긴 응원은 취소로 개수를 또 내릴 수 없다", async () => {
+    await cheerBatch(db(FRIEND), FRIEND).commit();
+    await cheerBatch(db(OTHER), OTHER).commit();
+    const o = db(OWNER);
+    const hb = writeBatch(o);
+    hb.update(doc(o, "hills", "h1", "cheers", FRIEND), { hidden: true });
+    hb.update(doc(o, "hills", "h1"), { cheerCount: increment(-1) });
+    await hb.commit();
+    await assertFails(cancelBatch(db(FRIEND), FRIEND).commit());
+  });
+});
+
 describe("받은 응원 숨기기", () => {
   it("주인만 숨길 수 있다", async () => {
     await seedHill();

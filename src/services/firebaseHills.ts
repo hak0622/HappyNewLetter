@@ -335,6 +335,23 @@ export class FirebaseHillStore implements HillStore {
     return this.after(hillId);
   }
 
+  async removeCheer(hillId: string, fromKey: string): Promise<Hill> {
+    const me = this.uid();
+    if (fromKey !== me) throw new Error("내가 단 응원만 취소할 수 있어요");
+    const batch = writeBatch(this.db);
+    batch.delete(doc(this.db, "hills", hillId, "cheers", me));
+    batch.delete(doc(this.db, "hills", hillId, "messages", me));
+    batch.update(this.hillRef(hillId), { cheerCount: increment(-1) });
+    try {
+      await withTimeout(batch.commit(), GET_TIMEOUT_MS);
+    } catch (e) {
+      if (isDenied(e)) throw new Error("응원을 취소하지 못했어요");
+      throw e;
+    }
+    this.messages.get(hillId)?.delete(me);
+    return this.after(hillId);
+  }
+
   async markSunriseSeen(hillId: string): Promise<Hill> {
     const hill = await this.get(hillId);
     if (!hill) throw new Error("언덕을 찾을 수 없어요");

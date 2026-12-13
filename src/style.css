@@ -321,11 +321,6 @@ button {
   color: var(--ink);
 }
 
-.btn.secondary.on {
-  background: rgba(255, 138, 91, 0.3);
-  color: #ffd0c0;
-}
-
 .btn:disabled {
   opacity: 0.55;
 }
@@ -708,11 +703,20 @@ button {
 .hill-title {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: flex-start;
+  gap: 10px;
   font-size: 17px;
   font-weight: 800;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+
+/* 다른 사람 언덕에서: 모두의 소원으로 돌아가기 */
+.hill-back {
+  flex: none;
+  height: 34px;
+  padding: 0 12px;
+  font-size: 13px;
+  text-shadow: none;
 }
 
 .progress {
@@ -788,6 +792,43 @@ button {
   color: var(--ink);
   font-size: 15px;
   font-weight: 700;
+}
+
+/* 친구 화면: 응원을 단 뒤 상태 한 줄 */
+.cheer-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #b8f0c8;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+
+.cheer-status .link-btn {
+  color: var(--ink);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+
+/* 아래 보조 동작: 글자 링크 (누르는 칸은 손가락 크기로) */
+.hill-bottom .sub-actions {
+  align-items: center;
+  gap: 2px;
+}
+
+.hill-bottom .sub-actions .link-btn {
+  min-height: 44px;
+  padding: 0 10px;
+  font-size: 14px;
+  font-weight: 700;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+  opacity: 0.85;
+}
+
+.hill-bottom .sub-actions .dot {
+  opacity: 0.5;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
 }
 
 .sub-actions {
@@ -1080,6 +1121,180 @@ button {
   flex-direction: column;
 }
 
+/* 소원 카드 오른쪽 위 하트: 같은 소원 */
+.sky-detail {
+  position: relative;
+}
+
+.same-heart {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  min-width: 56px;
+  min-height: 48px;
+  padding: 4px 10px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(255, 179, 160, 0.45);
+  background: rgba(255, 138, 91, 0.1);
+  color: #ffd0c0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+}
+
+.same-heart b {
+  font-size: 16px;
+}
+
+.same-heart span {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.same-heart.on {
+  background: rgba(255, 138, 91, 0.32);
+  border-color: #ff9d7a;
+  color: #fff0ea;
+}
+
+.detail-cheer {
+  width: 100%;
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.detail-cheer:empty {
+  display: none;
+}
+
+.detail-cheer .field {
+  width: 100%;
+}
+
+/* 오류가 없을 때는 자리를 차지하지 않게 */
+.detail-cheer .error:empty {
+  min-height: 0;
+  margin: 0;
+}
+
+.detail-cheer .btn {
+  width: 100%;
+  margin-top: 10px;
+}
+
+.cheer-done {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #b8f0c8;
+  text-align: center;
+}
+
+.seed-note {
+  margin: 4px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 13px;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.75);
+  text-align: center;
+  word-break: keep-all;
+}
+
+.cheer-undo {
+  margin-top: 6px;
+  font-size: 13px;
+  opacity: 0.75;
+}
+
+/* 언덕이 없을 때: 한 줄로 잠긴 응원 칸 */
+.cheer-pill {
+  width: 100%;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 7px 0 16px;
+  border-radius: 24px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 14px;
+  text-align: left;
+}
+
+.cheer-pill-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.cheer-pill-send {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* 언덕이 없을 때: 나도 소원 빌기 안내 */
+.wish-invite {
+  width: 100%;
+  margin-top: 14px;
+  padding: 16px 14px 14px;
+  border-radius: 16px;
+  background: rgba(255, 209, 102, 0.09);
+  border: 1px solid rgba(255, 209, 102, 0.22);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.wish-invite b {
+  font-size: 16px;
+  color: var(--gold);
+}
+
+.wish-invite span {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.wish-invite .btn {
+  width: 100%;
+  margin-top: 10px;
+}
+
+.wish-invite.nudge {
+  animation: invite-nudge 0.5s ease;
+}
+
+@keyframes invite-nudge {
+  0%, 100% { transform: scale(1); }
+  40% { transform: scale(1.04); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wish-invite.nudge {
+    animation: none;
+  }
+}
+
+.cheer-done {
+  margin: 4px 0 0;
+  color: #b8f0c8;
+}
+
 .detail-foot {
   display: flex;
   gap: 12px;
@@ -1271,17 +1486,6 @@ button {
 
 .sky-lantern.popular img {
   filter: brightness(calc(1 + 0.25 * var(--glow))) drop-shadow(0 0 calc(8px + 16px * var(--glow)) rgba(255, 200, 110, 0.95));
-}
-
-.same-count {
-  margin: 0 0 6px;
-  font-size: 13px;
-  font-weight: 700;
-  color: #ffb3a0;
-}
-
-.same-count[hidden] {
-  display: none;
 }
 
 /* ---------- 친구 첫 안내 카드, 응원 뒤 "나도 소원 빌기" 카드 ---------- */
