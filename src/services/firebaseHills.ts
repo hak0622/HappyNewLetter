@@ -59,6 +59,16 @@ function toGoal(v: unknown): Goal {
   return (GOAL_OPTIONS as readonly number[]).includes(v as number) ? (v as Goal) : 5;
 }
 
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("서버에 연결하지 못했어요")), ms);
+    p.then(
+      (v) => (clearTimeout(timer), resolve(v)),
+      (e) => (clearTimeout(timer), reject(e)),
+    );
+  });
+}
+
 function isDenied(e: unknown): boolean {
   return (e as { code?: string })?.code === "permission-denied";
 }
@@ -278,7 +288,8 @@ export class FirebaseHillStore implements HillStore {
       hidden: false,
       sunriseSeen: false,
     });
-    await batch.commit();
+    // 인터넷이 끊겨 있으면 쓰기가 끝나지 않고 기다리기만 한다 → 정해진 시간 안에 답이 없으면 실패로 본다
+    await withTimeout(batch.commit(), GET_TIMEOUT_MS);
     return { ...input, ownerKey: this.uid(), id: ref.id, createdAt: Date.now(), cheers: [] };
   }
 

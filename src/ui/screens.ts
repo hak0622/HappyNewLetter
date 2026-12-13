@@ -221,7 +221,7 @@ export function showWishInput(opts: { initial: string; onNext: (wish: string) =>
 /* ---------------- 4. 응원 목표 ---------------- */
 const GOAL_DESC: Record<Goal, string> = { 5: "금방 떠요", 10: "적당해요", 20: "도전해 볼까요" };
 
-export function showGoalSelect(initial: Goal, onDone: (goal: Goal) => void, onBack: () => void): void {
+export function showGoalSelect(initial: Goal, onDone: (goal: Goal) => Promise<void>, onBack: () => void): void {
   let selected: Goal = initial;
   const options = GOAL_OPTIONS.map((g) => {
     const b = h(
@@ -237,6 +237,23 @@ export function showGoalSelect(initial: Goal, onDone: (goal: Goal) => void, onBa
     });
     return b;
   });
+  const error = h("p", { class: "error", role: "alert" });
+  const back = h("button", { class: "btn secondary", textContent: "이전", onclick: click(onBack) });
+  const make = h("button", { class: "btn", textContent: "언덕 만들기" });
+  // 서버 답을 기다리는 동안 버튼을 잠가서 두 번 눌러도 언덕이 하나만 생기게 한다
+  make.onclick = click(async () => {
+    if (make.disabled) return;
+    make.disabled = back.disabled = true;
+    make.textContent = "만드는 중…";
+    error.textContent = "";
+    try {
+      await onDone(selected);
+    } catch {
+      error.textContent = "언덕을 만들지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요";
+      make.disabled = back.disabled = false;
+      make.textContent = "언덕 만들기";
+    }
+  });
   mountBase(
     h(
       "section",
@@ -250,9 +267,10 @@ export function showGoalSelect(initial: Goal, onDone: (goal: Goal) => void, onBa
         h(
           "div",
           { class: "actions" },
-          h("button", { class: "btn secondary", textContent: "이전", onclick: click(onBack) }),
-          h("button", { class: "btn", textContent: "언덕 만들기", onclick: click(() => onDone(selected)) }),
+          back,
+          make,
         ),
+        error,
       ),
     ),
   );
