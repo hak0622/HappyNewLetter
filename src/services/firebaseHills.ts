@@ -274,7 +274,19 @@ export class FirebaseHillStore implements HillStore {
     return hill;
   }
 
+  /** 시간 초과로 "실패"라고 알린 언덕 만들기. 쓰기는 기기에 남아 인터넷이 돌아오면 보내진다 */
+  private pendingCreate: { key: string; id: string; done: Promise<void> } | null = null;
+
   async create(input: Omit<Hill, "id" | "createdAt" | "cheers">): Promise<Hill> {
+    const key = JSON.stringify([input.nickname, input.character, input.wish, input.goal]);
+    const made = (id: string): Hill => ({ ...input, ownerKey: this.uid(), id, createdAt: Date.now(), cheers: [] });
+    // 같은 내용으로 다시 누르면 새로 쓰지 않고 앞서 보낸 쓰기를 기다린다 (안 그러면 언덕이 두 개 생긴다)
+    const pending = this.pendingCreate;
+    if (pending?.key === key) {
+      await withTimeout(pending.done, GET_TIMEOUT_MS);
+      this.pendingCreate = null;
+      return made(pending.id);
+    }
     const ref = doc(collection(this.db, "hills"));
     const batch = writeBatch(this.db);
     batch.set(ref, {
@@ -289,8 +301,15 @@ export class FirebaseHillStore implements HillStore {
       sunriseSeen: false,
     });
     // 인터넷이 끊겨 있으면 쓰기가 끝나지 않고 기다리기만 한다 → 정해진 시간 안에 답이 없으면 실패로 본다
-    await withTimeout(batch.commit(), GET_TIMEOUT_MS);
-    return { ...input, ownerKey: this.uid(), id: ref.id, createdAt: Date.now(), cheers: [] };
+    const done = batch.commit();
+    this.pendingCreate = { key, id: ref.id, done };
+    // 서버가 거절했으면 기다릴 쓰기가 없다 → 다음에 누르면 새로 쓴다
+    done.catch(() => {
+      if (this.pendingCreate?.id === ref.id) this.pendingCreate = null;
+    });
+    await withTimeout(done, GET_TIMEOUT_MS);
+    this.pendingCreate = null;
+    return made(ref.id);
   }
 
   async addCheer(hillId: string, cheer: Omit<Cheer, "id" | "createdAt">): Promise<Hill> {
