@@ -8,7 +8,14 @@ import {
   signInAnonymously,
   type Auth,
 } from "firebase/auth";
-import { connectFirestoreEmulator, getFirestore, type Firestore } from "firebase/firestore";
+import {
+  connectFirestoreEmulator,
+  initializeFirestore,
+  memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  type Firestore,
+} from "firebase/firestore";
 
 /**
  * Firebase 연결.
@@ -43,7 +50,11 @@ export function firebase(): { app: FirebaseApp; auth: Auth; db: Firestore } {
     // 개발용 ?visit 탭은 탭마다 다른 사람(친구)으로 친다
     const persistence = params.has("visit") ? [browserSessionPersistence] : [indexedDBLocalPersistence, browserLocalPersistence];
     auth = initializeAuth(app, { persistence });
-    db = getFirestore(app);
+    // 기기 저장(오프라인 캐시): 다시 열었을 때 바뀐 것만 서버에서 받아 읽기 횟수를 아낀다.
+    // 개발용 ?visit(탭마다 다른 사람), ?emu 에서는 탭끼리 섞이지 않게 메모리에만 둔다
+    const localCache =
+      emu || params.has("visit") ? memoryLocalCache() : persistentLocalCache({ tabManager: persistentMultipleTabManager() });
+    db = initializeFirestore(app, { localCache });
     // 개발용: ?emu 이면 로컬 에뮬레이터에 붙는다 (npm run emulators)
     if (emu) {
       connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });

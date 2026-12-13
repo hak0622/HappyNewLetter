@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  documentId,
   getDoc,
   getDocs,
   increment,
@@ -9,6 +10,7 @@ import {
   orderBy,
   query,
   serverTimestamp,
+  where,
   writeBatch,
   type DocumentData,
   type DocumentSnapshot,
@@ -28,12 +30,25 @@ import { GOAL_OPTIONS, hasCheered, type Cheer, type Goal, type Hill, type HillSt
  *  sky/{id}                   모두의 하늘에 올라간 소원
  *  same/{targetId}            같은 소원 개수,  same/{targetId}/by/{uid}
  *  reports/{targetId_uid}     신고
+ *
+ * 무료 플랜(하루 읽기 5만 번)에 맞춰 읽기를 아낀다.
+ *  - 언덕 하나에 실시간 구독 하나만 두고, get/watch/응원/해돋이가 모두 그 구독의 최신 값을 같이 쓴다
+ *  - 응원 메시지는 한 번 읽으면 기억해 두고, 새로 생긴 것만 읽는다 (메시지는 바뀌지 않는다)
+ *  - 모두의 하늘 목록과 같은 소원 개수는 몇 분 동안 기억해 두고 다시 쓴다
  */
 
 const SKY_LIMIT = 60;
 /** 신고가 이만큼 쌓인 소원은 모두의 하늘에서 뺀다 */
 const REPORT_HIDE = 3;
 const REPORTED_KEY = "reported";
+/** 모두의 하늘 목록, 같은 소원 개수를 다시 쓰는 시간 */
+const CACHE_MS = 5 * 60_000;
+/** 화면에서 언덕이 사라진 뒤에도 구독을 잠깐 남겨 둔다 (하늘 → 언덕 → 하늘 왕복 때 다시 읽지 않게) */
+const KEEP_MS = 60_000;
+/** 언덕을 처음 불러올 때 이 시간 안에 답이 없으면 연결 실패로 본다 */
+const GET_TIMEOUT_MS = 12_000;
+/** Firestore "in" 조건에 한 번에 넣을 수 있는 개수 */
+const IN_MAX = 30;
 
 function millis(v: unknown): number {
   if (v && typeof v === "object" && "toMillis" in v) return (v as { toMillis(): number }).toMillis();
@@ -44,7 +59,30 @@ function toGoal(v: unknown): Goal {
   return (GOAL_OPTIONS as readonly number[]).includes(v as number) ? (v as Goal) : 5;
 }
 
+function isDenied(e: unknown): boolean {
+  return (e as { code?: string })?.code === "permission-denied";
+}
+
+/** 언덕 하나의 실시간 구독 (언덕 문서 + 응원 목록) */
+interface Live {
+  hillSnap?: DocumentSnapshot<DocumentData>;
+  cheerSnap?: QuerySnapshot<DocumentData>;
+  /** undefined: 아직 모름, null: 없는 언덕 */
+  hill?: Hill | null;
+  listeners: Set<(hill: Hill) => void>;
+  waiters: { resolve: (h: Hill | null) => void; reject: (e: unknown) => void }[];
+  seq: number;
+  stop: () => void;
+  timer?: ReturnType<typeof setTimeout>;
+}
+
 export class FirebaseHillStore implements HillStore {
+  private live = new Map<string, Live>();
+  /** 언덕 id → (응원한 사람 uid → 메시지). 읽을 수 없거나 없는 메시지는 "" */
+  private messages = new Map<string, Map<string, string>>();
+  private sky?: { at: number; list: Hill[] };
+  private same = new Map<string, { at: number; count: number }>();
+
   constructor(
     private db: Firestore,
     private uid: () => string,
@@ -85,39 +123,145 @@ export class FirebaseHillStore implements HillStore {
       .sort((a, b) => a.createdAt - b.createdAt);
   }
 
-  /** 읽을 수 있는 메시지만: 주인은 해돋이 뒤에 전부, 응원한 사람은 자기 것 */
-  private async readMessages(hillId: string, ownerUid: string, sunriseSeen: boolean, cheered: boolean): Promise<Map<string, string>> {
-    const map = new Map<string, string>();
+  /**
+   * 읽을 수 있는 메시지만, 아직 안 읽은 것만 읽는다.
+   * 주인은 해돋이 뒤에 전부, 응원한 사람은 자기 것.
+   */
+  private async readMessages(hillId: string, ownerUid: string, sunriseSeen: boolean, cheerIds: string[]): Promise<Map<string, string>> {
+    let known = this.messages.get(hillId);
+    if (!known) this.messages.set(hillId, (known = new Map()));
     const me = this.uid();
-    if (ownerUid === me && sunriseSeen) {
-      const snap = await getDocs(collection(this.db, "hills", hillId, "messages"));
-      snap.forEach((m) => map.set(m.id, String(m.data().message ?? "")));
-    } else if (cheered) {
-      const m = await getDoc(doc(this.db, "hills", hillId, "messages", me));
-      if (m.exists()) map.set(me, String(m.data().message ?? ""));
-    }
-    return map;
+    const want = ownerUid === me && sunriseSeen ? cheerIds : cheerIds.includes(me) ? [me] : [];
+    const missing = want.filter((id) => !known.has(id));
+    await Promise.all(
+      missing.map(async (id) => {
+        try {
+          const m = await getDoc(doc(this.db, "hills", hillId, "messages", id));
+          known.set(id, m.exists() ? String(m.data().message ?? "") : "");
+        } catch {
+          // 해돋이를 막 눌러 서버에 아직 반영 전이면 막힐 수 있다 → 기억하지 않고 다음에 다시 읽는다
+        }
+      }),
+    );
+    return known;
   }
 
-  private async load(snap: DocumentSnapshot<DocumentData>, cheerSnap?: QuerySnapshot<DocumentData>): Promise<Hill> {
-    const id = snap.id;
-    const d = snap.data()!;
-    const cs = cheerSnap ?? (await getDocs(collection(this.db, "hills", id, "cheers")));
-    const cheered = cs.docs.some((c) => c.id === this.uid());
-    const messages = await this.readMessages(id, d.ownerUid, !!d.sunriseSeen, cheered);
-    return this.toHill(snap, this.toCheers(cs, messages));
+  /** 구독의 최신 값으로 언덕을 만든다 (메시지는 필요한 것만 새로 읽는다) */
+  private async build(live: Live): Promise<Hill | null> {
+    const hs = live.hillSnap!;
+    if (!hs.exists()) return null;
+    const cs = live.cheerSnap!;
+    const d = hs.data();
+    const messages = await this.readMessages(hs.id, d.ownerUid, !!d.sunriseSeen, cs.docs.map((c) => c.id));
+    return this.toHill(hs, this.toCheers(cs, messages));
+  }
+
+  private async refresh(live: Live): Promise<Hill | null> {
+    if (!live.hillSnap || !live.cheerSnap) return live.hill ?? null;
+    const mine = ++live.seq;
+    const hill = await this.build(live);
+    if (mine !== live.seq) return hill; // 그사이 더 새 값이 왔다
+    live.hill = hill;
+    for (const w of live.waiters.splice(0)) w.resolve(hill);
+    if (hill) for (const cb of live.listeners) cb(hill);
+    return hill;
+  }
+
+  private close(hillId: string): void {
+    const live = this.live.get(hillId);
+    if (!live) return;
+    clearTimeout(live.timer);
+    live.stop();
+    this.live.delete(hillId);
+  }
+
+  private fail(hillId: string, live: Live, e: unknown): void {
+    // 없는 언덕이나 숨긴 언덕은 규칙에서 막혀 permission-denied가 온다
+    for (const w of live.waiters.splice(0)) (isDenied(e) ? w.resolve(null) : w.reject(e));
+    this.close(hillId);
+  }
+
+  /** 아무도 안 보고 있으면 잠깐 뒤에 구독을 끊는다 */
+  private release(hillId: string): void {
+    const live = this.live.get(hillId);
+    if (!live || live.listeners.size > 0) return;
+    clearTimeout(live.timer);
+    live.timer = setTimeout(() => this.close(hillId), KEEP_MS);
+  }
+
+  private open(hillId: string): Live {
+    const found = this.live.get(hillId);
+    if (found) {
+      clearTimeout(found.timer);
+      return found;
+    }
+    const live: Live = { listeners: new Set(), waiters: [], seq: 0, stop: () => {} };
+    this.live.set(hillId, live);
+    const update = () => void this.refresh(live).catch((e) => this.fail(hillId, live, e));
+    const off1 = onSnapshot(
+      this.hillRef(hillId),
+      (s) => {
+        // 기기 저장소에 없어서 "없음"으로 온 값은 서버 답을 기다린다
+        if (!s.exists() && s.metadata.fromCache) return;
+        live.hillSnap = s;
+        update();
+      },
+      (e) => this.fail(hillId, live, e),
+    );
+    const off2 = onSnapshot(
+      collection(this.db, "hills", hillId, "cheers"),
+      (s) => {
+        live.cheerSnap = s;
+        update();
+      },
+      (e) => this.fail(hillId, live, e),
+    );
+    live.stop = () => {
+      off1();
+      off2();
+    };
+    return live;
   }
 
   async get(id: string): Promise<Hill | null> {
+    const live = this.open(id);
     try {
-      const snap = await getDoc(this.hillRef(id));
-      if (!snap.exists()) return null;
-      return await this.load(snap);
-    } catch (e) {
-      // 없는 언덕이나 숨긴 언덕은 규칙에서 막혀 permission-denied가 온다
-      if ((e as { code?: string }).code === "permission-denied") return null;
-      throw e;
+      if (live.hill !== undefined) return live.hill;
+      // 인터넷이 끊겨 있으면 구독은 오류 없이 계속 기다리기만 한다 → 정해진 시간 안에 답이 없으면 실패로 본다
+      return await new Promise<Hill | null>((resolve, reject) => {
+        const waiter = {
+          resolve: (h: Hill | null) => (clearTimeout(timer), resolve(h)),
+          reject: (e: unknown) => (clearTimeout(timer), reject(e)),
+        };
+        const timer = setTimeout(() => {
+          live.waiters = live.waiters.filter((w) => w !== waiter);
+          reject(new Error("서버에 연결하지 못했어요"));
+        }, GET_TIMEOUT_MS);
+        live.waiters.push(waiter);
+      });
+    } finally {
+      this.release(id);
     }
+  }
+
+  watch(hillId: string, cb: (hill: Hill) => void): () => void {
+    const live = this.open(hillId);
+    live.listeners.add(cb);
+    // 이미 구독 중이던 언덕이면 새 변경을 기다리지 않고 지금 값을 바로 준다
+    const known = live.hill;
+    if (known) queueMicrotask(() => live.listeners.has(cb) && cb(known));
+    return () => {
+      live.listeners.delete(cb);
+      this.release(hillId);
+    };
+  }
+
+  /** 방금 쓴 내용을 반영한 언덕 (구독이 이미 받아 둔 값을 쓰고, 새로 읽지 않는다) */
+  private async after(hillId: string): Promise<Hill> {
+    const live = this.live.get(hillId);
+    const hill = live ? await this.refresh(live) : await this.get(hillId);
+    if (!hill) throw new Error("언덕을 찾을 수 없어요");
+    return hill;
   }
 
   async create(input: Omit<Hill, "id" | "createdAt" | "cheers">): Promise<Hill> {
@@ -151,10 +295,14 @@ export class FirebaseHillStore implements HillStore {
     try {
       await batch.commit();
     } catch (e) {
-      if ((e as { code?: string }).code === "permission-denied") throw new Error("응원을 달지 못했어요. 이미 단 응원이 있는지 확인해 주세요");
+      if (isDenied(e)) throw new Error("응원을 달지 못했어요. 이미 단 응원이 있는지 확인해 주세요");
       throw e;
     }
-    return (await this.get(hillId))!;
+    // 내가 쓴 메시지는 다시 읽지 않아도 안다
+    const known = this.messages.get(hillId) ?? new Map<string, string>();
+    known.set(me, cheer.message);
+    this.messages.set(hillId, known);
+    return this.after(hillId);
   }
 
   async markSunriseSeen(hillId: string): Promise<Hill> {
@@ -173,29 +321,36 @@ export class FirebaseHillStore implements HillStore {
       reportCount: 0,
     });
     await batch.commit();
-    return (await this.get(hillId))!;
+    this.sky = undefined; // 내 소원이 하늘에 바로 보이게
+    // 서버에 반영됐으니 이제 메시지를 읽을 수 있다
+    return this.after(hillId);
   }
 
   async listSky(): Promise<Hill[]> {
     const reported = await this.reportedIds();
-    const snap = await getDocs(query(collection(this.db, "sky"), orderBy("sunriseSeenAt", "desc"), limit(SKY_LIMIT)));
-    return snap.docs
-      .filter((s) => (s.data().reportCount ?? 0) < REPORT_HIDE && !reported.has(s.id))
-      .map((s): Hill => {
-        const d = s.data({ serverTimestamps: "estimate" });
-        return {
-          id: s.id,
-          ownerKey: d.ownerUid,
-          nickname: d.nickname,
-          character: isCharacterId(d.character) ? d.character : "yangyang",
-          wish: d.wish,
-          goal: 5,
-          createdAt: millis(d.sunriseSeenAt),
-          sunriseSeenAt: millis(d.sunriseSeenAt),
-          // 모두의 하늘 목록에는 응원 내용이 없다 (언덕을 열면 불러온다)
-          cheers: [],
-        };
-      });
+    if (!this.sky || Date.now() - this.sky.at > CACHE_MS) {
+      const snap = await getDocs(query(collection(this.db, "sky"), orderBy("sunriseSeenAt", "desc"), limit(SKY_LIMIT)));
+      const list = snap.docs
+        .filter((s) => (s.data().reportCount ?? 0) < REPORT_HIDE)
+        .map((s): Hill => {
+          const d = s.data({ serverTimestamps: "estimate" });
+          return {
+            id: s.id,
+            ownerKey: d.ownerUid,
+            nickname: d.nickname,
+            character: isCharacterId(d.character) ? d.character : "yangyang",
+            wish: d.wish,
+            goal: 5,
+            createdAt: millis(d.sunriseSeenAt),
+            sunriseSeenAt: millis(d.sunriseSeenAt),
+            // 모두의 하늘 목록에는 응원 내용이 없다 (언덕을 열면 불러온다)
+            cheers: [],
+          };
+        });
+      this.sky = { at: Date.now(), list };
+    }
+    // 내가 신고한 소원은 이 기기에서 바로 뺀다 (다시 읽지 않고)
+    return this.sky.list.filter((h) => !reported.has(h.id));
   }
 
   async report(hillId: string): Promise<void> {
@@ -222,54 +377,49 @@ export class FirebaseHillStore implements HillStore {
       createdAt: serverTimestamp(),
     });
     await batch.commit();
-    return (await this.get(hillId))!;
+    return this.after(hillId);
   }
 
-  watch(hillId: string, cb: (hill: Hill) => void): () => void {
-    let hillSnap: DocumentSnapshot<DocumentData> | null = null;
-    let cheerSnap: QuerySnapshot<DocumentData> | null = null;
-    let seq = 0;
-    const emit = async () => {
-      if (!hillSnap?.exists() || !cheerSnap) return;
-      const mine = ++seq;
-      try {
-        const hill = await this.load(hillSnap, cheerSnap);
-        if (mine === seq) cb(hill);
-      } catch {
-        // 잠깐 끊겨도 다음 변경 때 다시 그린다
-      }
-    };
-    const off1 = onSnapshot(this.hillRef(hillId), (s) => ((hillSnap = s), void emit()), () => {});
-    const off2 = onSnapshot(collection(this.db, "hills", hillId, "cheers"), (s) => ((cheerSnap = s), void emit()), () => {});
-    return () => {
-      off1();
-      off2();
-    };
-  }
-
-  async sameCounts(): Promise<Record<string, number>> {
-    const snap = await getDocs(query(collection(this.db, "same"), orderBy("count", "desc"), limit(300)));
+  /** 화면에 보이는 소원의 같은 소원 개수만, 최근에 안 읽은 것만 읽는다 */
+  async sameCounts(ids?: readonly string[]): Promise<Record<string, number>> {
+    const now = Date.now();
+    if (ids) {
+      const stale = [...new Set(ids)].filter((id) => {
+        const c = this.same.get(id);
+        return !c || now - c.at > CACHE_MS;
+      });
+      const chunks: string[][] = [];
+      for (let i = 0; i < stale.length; i += IN_MAX) chunks.push(stale.slice(i, i + IN_MAX));
+      const snaps = await Promise.all(chunks.map((c) => getDocs(query(collection(this.db, "same"), where(documentId(), "in", c)))));
+      // 문서가 없는 소원은 0개 (읽기 비용 없음)
+      for (const id of stale) this.same.set(id, { at: now, count: 0 });
+      for (const snap of snaps) snap.forEach((d) => this.same.set(d.id, { at: now, count: Number(d.data().count) || 0 }));
+    } else {
+      const snap = await getDocs(query(collection(this.db, "same"), orderBy("count", "desc"), limit(300)));
+      snap.forEach((d) => this.same.set(d.id, { at: now, count: Number(d.data().count) || 0 }));
+    }
     const out: Record<string, number> = {};
-    snap.forEach((d) => (out[d.id] = Number(d.data().count) || 0));
+    for (const [id, c] of this.same) if (!ids || ids.includes(id)) out[id] = c.count;
     return out;
   }
 
+  /** 미리 읽지 않고 바로 쓴다. 두 번 누르기 같은 잘못된 변경은 보안 규칙이 막는다 */
   async setSame(targetId: string, on: boolean): Promise<void> {
     const me = this.uid();
     const counter = doc(this.db, "same", targetId);
     const by = doc(this.db, "same", targetId, "by", me);
-    const [c, b] = await Promise.all([getDoc(counter), getDoc(by)]);
-    if (b.exists() === on) return; // 이미 그 상태
     const batch = writeBatch(this.db);
     if (on) {
       batch.set(by, {});
-      if (c.exists()) batch.update(counter, { count: increment(1) });
-      else batch.set(counter, { count: 1 });
+      // 문서가 없으면 count 1로 만들어지고, 있으면 1 늘어난다
+      batch.set(counter, { count: increment(1) }, { merge: true });
     } else {
       batch.delete(by);
       batch.update(counter, { count: increment(-1) });
     }
     await batch.commit();
+    const c = this.same.get(targetId);
+    if (c) c.count = Math.max(0, c.count + (on ? 1 : -1));
   }
 
   private async reportedIds(): Promise<Set<string>> {

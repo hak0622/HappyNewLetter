@@ -205,9 +205,10 @@ async function goSky(back: () => void): Promise<void> {
   stage = "sky";
   stopWatch();
   view = null;
-  const [list, counts] = await Promise.all([hills.listSky(), hills.sameCounts().catch(() => ({}))]);
-  sameCounts = counts;
+  const list = await hills.listSky();
   const items = buildSkyItems(list, myKey);
+  // 같은 소원 개수는 화면에 띄울 소원 것만 읽는다
+  sameCounts = await hills.sameCounts(items.map((it) => it.id)).catch(() => ({}));
   showSky(items, {
     back: () => skyBack(),
     visit: (hl) => {
