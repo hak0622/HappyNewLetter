@@ -1,10 +1,11 @@
 /**
- * 닉네임·소원 입력 검사. 1차는 클라이언트에서만 막는다 (서버 검사는 2단계 결정에 따라).
+ * 닉네임·소원·응원 메시지 입력 검사. 1차는 클라이언트에서만 막는다 (서버 검사는 2단계 결정에 따라).
  * 띄어쓰기·특수문자·숫자를 끼워 넣어 우회하는 경우를 막으려고 정규화한 뒤 검사한다.
  */
 
 export const NICKNAME_MAX = 8;
 export const WISH_MAX = 20;
+export const CHEER_MAX = 30;
 
 /** 욕설·비하 (정규화한 글자로 비교) */
 const PROFANITY = [
@@ -79,6 +80,21 @@ export function checkWish(input: string): FilterResult {
     return { ok: false, reason: `소원은 ${WISH_MAX}자까지 쓸 수 있어요` };
   }
   return checkBanned(text);
+}
+
+export function checkCheer(input: string): FilterResult {
+  const text = input.trim();
+  if (!text) return { ok: false, reason: "응원 메시지를 입력해 주세요" };
+  if (graphemeLength(text) > CHEER_MAX) {
+    return { ok: false, reason: `응원 메시지는 ${CHEER_MAX}자까지 쓸 수 있어요` };
+  }
+  return checkBanned(text);
+}
+
+/** 글자 수(이모지도 한 글자)를 max까지로 자른다. 입력칸에서 쓴다 */
+export function limitChars(text: string, max: number): string {
+  const chars = Array.from(text);
+  return chars.length > max ? chars.slice(0, max).join("") : text;
 }
 
 export function countChars(text: string): number {

@@ -1,36 +1,47 @@
 import "./style.css";
-import { bridge } from "./bridge";
 import { isCharacterId, type CharacterId } from "./data/characters";
-import type { GameApi } from "./game/createGame";
 import { platform, shouldShowSafeAreaDebug, type Insets } from "./platform";
+import type { Goal, Hill } from "./services/hills";
+import { hills, initStore, usingFirebase } from "./services/store";
 import { loadPrefs, prefs, updatePrefs } from "./services/prefs";
-import { sound } from "./services/sound";
-import { WishService } from "./services/wishes";
-import type { Wish } from "./services/wishQueue";
-import { bindControls, resetInput } from "./ui/controls";
-import { $, h, toast, wishCard } from "./ui/dom";
-import { Lane } from "./ui/lane";
+import { $, h, toast } from "./ui/dom";
+import { showHill, type HillView } from "./ui/hill";
 import {
-  clearBase,
   closeTopOverlay,
   confirmDialog,
   hasOverlay,
+  setBootText,
   showCharacterSelect,
-  showLoading,
+  showGoalSelect,
   showNickname,
-  showPause,
-  showResult,
-  showWishDetail,
+  showNotFound,
   showWishInput,
 } from "./ui/screens";
+import { demoSameCount } from "./services/sameWish";
+import { buildSkyItems } from "./services/skyItems";
+import { showSky } from "./ui/sky";
+import { randomId } from "./services/id";
 
-type Stage = "nickname" | "character" | "wish" | "loading" | "run" | "arrived" | "result";
+type Stage = "character" | "nickname" | "wish" | "goal" | "hill" | "friend" | "sky" | "notfound";
 
-let stage: Stage = "nickname";
+const params = new URLSearchParams(location.search);
+const DEV = import.meta.env.DEV || params.has("dev");
+
+let stage: Stage = "character";
+let myKey = "";
 let nickname = "";
 let character: CharacterId | null = null;
-let pendingWish = "";
-let game: GameApi | null = null;
+let draftWish = "";
+let draftGoal: Goal = 5;
+/** 지금 보고 있는 언덕 (내 것 또는 친구 것) */
+let current: Hill | null = null;
+let view: HillView | null = null;
+/** 지금 보는 언덕의 변경 알림 끄기 */
+let stopWatch: () => void = () => {};
+/** "같은 소원" 개수 (서버에서 불러온 값 + 내가 방금 누른 것) */
+let sameCounts: Record<string, number> = {};
+/** 모두의 하늘에서 돌아갈 곳 */
+let skyBack: () => void = () => void goHome();
 
 /* ---------- Safe Area: CSS 변수로 내려보낸다 ---------- */
 function applyInsets(i: Insets): void {
@@ -45,160 +56,206 @@ platform.subscribeSafeArea(applyInsets);
 if (shouldShowSafeAreaDebug()) {
   const dbg = $("#safe-debug");
   dbg.hidden = false;
-  dbg.append(h("div", { class: "inset" }), h("div", { class: "xbtn", textContent: "X" }));
+  dbg.append(h("div", { class: "inset" }));
 }
 
-/* ---------- 게임(Phaser)은 첫 화면을 띄운 뒤 뒤에서 불러온다 ---------- */
-const gameReady: Promise<GameApi> = import("./game/createGame").then(async (m) => {
-  game = await m.createGame($("#game"));
-  return game;
-});
-
-const wishes = new WishService();
-const lane = new Lane($("#lane"), wishes.queue, onLaneTap);
-bindControls($("#controls"));
-
-function setPlaying(on: boolean): void {
-  $("#hud").hidden = !on;
-  $("#controls").hidden = !on;
-  if (!on) resetInput();
-}
-
-/* ---------- 화면 흐름 ---------- */
-function goNickname(): void {
-  stage = "nickname";
-  showNickname(nickname, async (name) => {
-    nickname = name;
-    await updatePrefs({ nickname: name });
-    goCharacter();
+/* ---------- 언덕 만들기: 캐릭터 → 닉네임 → 소원 → 응원 목표 ---------- */
+function goCharacter(): void {
+  stage = "character";
+  view = null;
+  showCharacterSelect(character, async (id) => {
+    character = id;
+    await updatePrefs({ character: id });
+    goNickname();
   });
 }
 
-function goCharacter(): void {
-  stage = "character";
-  showCharacterSelect(
-    character,
-    async (id) => {
-      character = id;
-      await updatePrefs({ character: id });
+function goNickname(): void {
+  stage = "nickname";
+  showNickname(
+    nickname,
+    async (name) => {
+      nickname = name;
+      await updatePrefs({ nickname: name });
       goWish();
     },
-    goNickname,
+    goCharacter,
   );
 }
 
 function goWish(): void {
   stage = "wish";
+  view = null;
   showWishInput({
-    initial: "",
-    onStart: (wish) => void startRun(wish),
-    onBack: goCharacter,
+    initial: draftWish,
+    onNext: (wish) => {
+      draftWish = wish;
+      goGoal();
+    },
+    onBack: () => (prefs().myHillId ? void goHome() : goNickname()),
   });
 }
 
-async function startRun(wish: string): Promise<void> {
-  if (!character) return goCharacter();
-  if (stage === "loading" || stage === "run") return; // 출발 버튼 두 번 누름 방지
-  pendingWish = wish;
-  stage = "loading";
-  const hideLoading = game ? () => {} : showLoading();
-  const g = await gameReady;
-  hideLoading();
-  clearBase();
-  stage = "run";
-  const ready = new Promise<void>((r) => {
-    const off = bridge.on("ready", () => (off(), r()));
-  });
-  g.start(character);
-  await ready;
-  resetInput();
-  setPlaying(true);
-  lane.start();
-  lane.resume();
-  sound.unlock();
-  sound.startBgm();
-}
-
-bridge.on("progress", ({ remaining }) => {
-  $("#distance").innerHTML = remaining > 0 ? `해돋이까지 <b>${remaining}m</b>` : "해돋이 도착!";
-});
-
-bridge.on("arrived", async ({ x, y }) => {
-  if (stage !== "run" || !character) return;
-  stage = "arrived";
-  setPlaying(false);
-  const { wish: mine } = await wishes.addMine(nickname, pendingWish, character);
-  await updatePrefs({ arrivals: prefs().arrivals + 1 });
-  await riseToLane(mine, x, y);
-  setTimeout(() => {
-    if (stage !== "arrived") return;
-    stage = "result";
-    showResult(
-      () => goWish(),
-      () => void requestExit(),
-    );
-  }, 900);
-});
-
-/**
- * 내 소원 카드가 캐릭터가 사라진 자리에서 하늘로 올라가 소원 레인에 합류한다.
- * 레인에 빈자리를 먼저 예약하고, 앞 카드가 지나가 자리가 나는 순간에 도착하도록 속도를 맞춘 뒤
- * 레인 카드로 자연스럽게 바뀐다 (다른 카드와 겹치지 않게). 일시정지 등으로 늦어지면 잠깐 떠서 기다린다.
- */
-async function riseToLane(w: Wish, x: number, y: number): Promise<void> {
-  sound.play("rise");
-  const el = wishCard(w);
-  el.classList.add("rising-card");
-  el.style.left = `${x}px`;
-  el.style.top = `${y}px`;
-  document.body.append(el);
-  const width = el.offsetWidth;
-  const slot = lane.reserveSlot(width);
-  const dx = slot.x - x;
-  const dy = slot.y - y;
-  await el.animate(
-    [
-      { transform: "translate(-50%, -50%) scale(0.4)", opacity: 0 },
-      { transform: "translate(-50%, -80%) scale(1.25)", opacity: 1, offset: 0.25 },
-      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(1)`, opacity: 1 },
-    ],
-    // 앞 카드가 지나가 자리가 나는 순간에 맞춰 도착하도록 올라가는 시간을 늘린다 (최대 7초)
-    { duration: Math.min(7000, Math.max(2200, slot.waitMs + 700)), easing: "cubic-bezier(.45,0,.25,1)", fill: "forwards" },
-  ).finished;
-  // 자리가 아직 안 났으면 그 자리에서 둥실 떠 있으며 기다린다
-  const hover = el.animate(
-    [
-      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))` },
-      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy - 4}px))` },
-    ],
-    { duration: 600, direction: "alternate", iterations: Infinity, easing: "ease-in-out" },
+function goGoal(): void {
+  stage = "goal";
+  showGoalSelect(
+    draftGoal,
+    async (goal) => {
+      draftGoal = goal;
+      if (!character) return goCharacter();
+      const hill = await hills.create({ ownerKey: myKey, nickname, character, wish: draftWish, goal });
+      await updatePrefs({ myHillId: hill.id });
+      draftWish = "";
+      openHill(hill, "owner");
+      toast("내 언덕이 생겼어요! 친구들에게 응원을 부탁해 보세요", 3000);
+    },
+    goWish,
   );
-  await lane.placeReserved(slot.row, w, width);
-  hover.cancel();
-  el.remove();
 }
 
-/* ---------- 일시정지, 뒤로가기, 종료 ---------- */
-function pauseGame(): void {
-  if (stage !== "run" || !game || game.isPaused()) return;
-  game.pause();
-  lane.pause();
-  resetInput();
-  showPause({
-    onResume: () => {
-      game?.resume();
-      lane.resume();
+/* ---------- 언덕 ---------- */
+function openHill(hill: Hill, mode: "owner" | "friend"): void {
+  stopWatch();
+  current = hill;
+  stage = mode === "owner" ? "hill" : "friend";
+  view = showHill(hill, {
+    mode,
+    myKey,
+    myNickname: nickname,
+    dev: DEV,
+    hasMine: !!prefs().myHillId && mode === "friend",
+    actions: {
+      share: () => void shareHill(hill),
+      toSky: () => void goSky(() => openHill(current ?? hill, mode)),
+      newWish: () => goWish(),
+      makeMine: () => void makeMine(),
+      cheer: async (nick, message) => {
+        if (!nickname) {
+          nickname = nick;
+          await updatePrefs({ nickname: nick });
+        }
+        current = await hills.addCheer(hill.id, { fromKey: myKey, nickname: nick, message });
+        return current;
+      },
+      sunriseSeen: async () => (current = await hills.markSunriseSeen(hill.id)),
+      hideCheer: async (c) => (current = await hills.hideCheer(hill.id, c.id)),
+      sameCount: () => sameCount(hill.id),
+      // 가짜 응원은 흉내 서버에서만 (Firebase에서는 ?visit 탭으로 친구처럼 달아 본다)
+      fakeCheer: DEV && !usingFirebase ? () => addFakeCheer(hill.id) : undefined,
     },
-    onHome: () => {
-      game?.stop();
-      lane.resume();
-      setPlaying(false);
-      goNickname();
-    },
-    onExit: () => void requestExit(),
+  });
+  // 친구가 응원을 달면 바로 반영 (Firebase는 실시간, 흉내 서버는 같은 브라우저의 다른 탭)
+  const shown = view;
+  stopWatch = hills.watch(hill.id, (next) => {
+    if (view !== shown) return;
+    current = next;
+    shown.update(next);
   });
 }
 
+async function shareHill(hill: Hill): Promise<void> {
+  const r = await platform.share({
+    title: "해맞이 소원길",
+    text: `${hill.nickname}님의 소원 "${hill.wish}"에 응원 등불을 달아 주세요!`,
+    url: platform.hillLink(hill.id),
+  });
+  if (r === "copied") toast("링크를 복사했어요. 친구에게 보내 보세요");
+  else if (r === "failed") toast("공유하지 못했어요. 다시 시도해 주세요");
+}
+
+async function makeMine(): Promise<void> {
+  // 링크 파라미터를 지워서 새로고침해도 친구 언덕으로 돌아가지 않게
+  const url = new URL(location.href);
+  url.searchParams.delete("hill");
+  history.replaceState(null, "", url);
+  await goHome();
+}
+
+const FAKE_NAMES = ["하늘", "별빛", "지민", "도윤", "서연", "콩떡", "민준", "하은", "유나", "주원", "봄이", "단비"];
+const FAKE_MESSAGES = [
+  "너라면 꼭 이룰 거야!",
+  "올해는 네 해야, 화이팅!",
+  "항상 응원하고 있어 :)",
+  "같이 이루자! 나도 기도할게",
+  "건강하고 행복하자 우리",
+  "벌써 이뤄진 것 같은데?",
+  "새해 복 많이 받아!",
+  "늘 고마워, 꼭 될 거야",
+];
+function pick<T>(arr: readonly T[]): T {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+async function addFakeCheer(hillId: string): Promise<Hill> {
+  current = await hills.addCheer(hillId, {
+    fromKey: "fake-" + randomId(),
+    nickname: pick(FAKE_NAMES),
+    message: pick(FAKE_MESSAGES),
+  });
+  return current;
+}
+
+/* ---------- 모두의 하늘 ---------- */
+/** 같은 소원 개수 (+ ?demo 이면 화면 확인용 예시 개수) */
+function sameCount(id: string): number {
+  return demoSameCount(id, DEV && params.has("demo")) + (sameCounts[id] ?? 0);
+}
+
+async function goSky(back: () => void): Promise<void> {
+  skyBack = back;
+  stage = "sky";
+  stopWatch();
+  view = null;
+  const [list, counts] = await Promise.all([hills.listSky(), hills.sameCounts().catch(() => ({}))]);
+  sameCounts = counts;
+  const items = buildSkyItems(list, myKey);
+  showSky(items, {
+    back: () => skyBack(),
+    visit: (hl) => {
+      skyBack = () => void goSky(back);
+      openHill(hl, hl.ownerKey === myKey ? "owner" : "friend");
+    },
+    isSame: (id) => prefs().sameIds.includes(id),
+    sameCount,
+    toggleSame: (id) => {
+      const ids = prefs().sameIds;
+      const on = !ids.includes(id);
+      void updatePrefs({ sameIds: on ? [...ids, id] : ids.filter((x) => x !== id) });
+      sameCounts[id] = Math.max(0, (sameCounts[id] ?? 0) + (on ? 1 : -1));
+      hills.setSame(id, on).catch(() => toast("잠시 후 다시 눌러 주세요"));
+      return on;
+    },
+    report: async (hl) => {
+      await hills.report(hl.id);
+      await goSky(back);
+    },
+  });
+}
+
+/* ---------- 처음 들어왔을 때 ---------- */
+async function goHome(): Promise<void> {
+  const mineId = prefs().myHillId;
+  const mine = mineId ? await hills.get(mineId) : null;
+  if (mine && mine.ownerKey === myKey) openHill(mine, "owner");
+  else goCharacter();
+}
+
+async function route(): Promise<void> {
+  const hillId = params.get("hill");
+  if (hillId) {
+    const hill = await hills.get(hillId);
+    if (!hill) {
+      stage = "notfound";
+      showNotFound(() => void makeMine());
+      return;
+    }
+    openHill(hill, hill.ownerKey === myKey ? "owner" : "friend");
+    return;
+  }
+  if (params.has("sky")) return goSky(() => void goHome());
+  await goHome();
+}
+
+/* ---------- 뒤로가기, 종료 ---------- */
 async function requestExit(): Promise<void> {
   const ok = await confirmDialog({ title: "소원길을 나갈까요?", ok: "나가기", cancel: "더 있을래요" });
   if (ok) await platform.close();
@@ -210,73 +267,40 @@ function onBack(): void {
     return;
   }
   switch (stage) {
-    case "run":
-      pauseGame();
-      break;
-    case "character":
-      goNickname();
-      break;
-    case "wish":
+    case "nickname":
       goCharacter();
       break;
-    case "arrived":
-    case "loading":
+    case "wish":
+      // 새 소원 빌기 중이면 언덕으로, 처음 만드는 중이면 닉네임으로
+      if (prefs().myHillId) void goHome();
+      else goNickname();
+      break;
+    case "goal":
+      goWish();
+      break;
+    case "sky":
+      skyBack();
       break;
     default:
       void requestExit();
   }
 }
 
-$("#btn-pause").addEventListener("click", () => {
-  sound.play("click");
-  pauseGame();
-});
 platform.onBack(onBack);
-// 백그라운드로 가면 게임을 멈춘다 (심사 체크리스트)
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) pauseGame();
-});
 window.addEventListener("platform:close-unsupported", () => toast("브라우저에서는 창을 닫으면 돼요"));
-window.addEventListener("sound:toggle", () => {
-  const on = !sound.isEnabled();
-  sound.setEnabled(on);
-  void updatePrefs({ soundOn: on });
-});
-window.addEventListener("pointerdown", () => sound.unlock(), { capture: true });
-
-/* ---------- 소원 레인 카드 탭 → 상세·신고 ---------- */
-function onLaneTap(w: Wish): void {
-  const wasRunning = stage === "run" && game && !game.isPaused();
-  if (wasRunning) game!.pause();
-  lane.pause();
-  resetInput();
-  showWishDetail(
-    w,
-    () => {
-      void wishes.report(w.id);
-      lane.remove(w.id);
-      toast("신고했어요. 이 소원은 더 이상 보이지 않아요");
-    },
-    () => {
-      lane.resume();
-      if (wasRunning) game?.resume();
-    },
-  );
-}
 
 /* ---------- 시작 ---------- */
 void (async () => {
   await loadPrefs();
   nickname = prefs().nickname;
   character = isCharacterId(prefs().character) ? prefs().character : null;
-  sound.setEnabled(prefs().soundOn);
-  void platform.setLandscape();
-  void platform.getUserKey();
-  goNickname();
-  // 개발용: ?skip 이면 입력 화면을 건너뛰고 바로 달린다
-  if (new URLSearchParams(location.search).has("skip")) {
-    nickname ||= "테스트";
-    character ||= "yangyang";
-    void startRun("개발 중 테스트 소원");
+  void platform.setPortrait();
+  if (params.has("hill")) setBootText("친구의 해돋이 언덕을 불러오고 있어요");
+  try {
+    myKey = await initStore();
+    await route();
+  } catch (e) {
+    console.error(e);
+    showNotFound(() => location.reload(), { title: "연결하지 못했어요", body: "인터넷 연결을 확인하고 다시 시도해 주세요", button: "다시 시도" });
   }
 })();

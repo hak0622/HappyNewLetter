@@ -1,7 +1,9 @@
+import { randomId } from "../services/id";
+
 /**
  * 앱인토스 SDK와 맞닿는 부분을 한곳에 모은 래퍼.
  * 지금은 브라우저 구현만 있다. 3단계에서 @apps-in-toss/web-framework 구현으로 바꾼다.
- * (Screen.setOrientation, SafeAreaInsets/SafeArea.subscribe, User.getAnonymousKey,
+ * (Screen.setOrientation, share, SafeAreaInsets/SafeArea.subscribe, User.getAnonymousKey,
  *  Storage, graniteEvent backEvent, Screen.close, Device.triggerHaptic)
  */
 
@@ -16,7 +18,7 @@ export type HapticKind = "light" | "medium" | "success";
 
 export interface Platform {
   readonly name: "browser" | "apps-in-toss";
-  setLandscape(): Promise<void>;
+  setPortrait(): Promise<void>;
   getSafeArea(): Insets;
   subscribeSafeArea(cb: (insets: Insets) => void): () => void;
   getUserKey(): Promise<string>;
@@ -28,6 +30,10 @@ export interface Platform {
   onBack(cb: () => void): () => void;
   close(): Promise<void>;
   haptic(kind: HapticKind): void;
+  /** 공유하기. 공유 창을 띄웠으면 "shared", 링크를 복사했으면 "copied" */
+  share(opts: { title: string; text: string; url: string }): Promise<"shared" | "copied" | "failed">;
+  /** 친구가 내 언덕에 들어올 링크 */
+  hillLink(hillId: string): string;
 }
 
 const STORAGE_PREFIX = "haemaji:";
@@ -61,8 +67,8 @@ function createBrowserPlatform(): Platform {
   const fake = readSafeParam();
   return {
     name: "browser",
-    async setLandscape() {
-      // 브라우저에서는 화면 방향을 고정할 수 없다. 세로일 때는 회전 안내를 띄운다(CSS).
+    async setPortrait() {
+      // 브라우저에서는 화면 방향을 고정할 수 없다. 넓은 화면에서는 가운데에 폰 너비로 보여 준다(CSS).
     },
     getSafeArea() {
       return fake ?? readCssEnvInsets();
@@ -73,10 +79,19 @@ function createBrowserPlatform(): Platform {
       return () => window.removeEventListener("resize", handler);
     },
     async getUserKey() {
+      // 개발용: ?visit 이면 탭마다 다른 사람으로 친다 (친구 응원 흉내)
+      if (new URLSearchParams(location.search).has("visit")) {
+        let k = sessionStorage.getItem(STORAGE_PREFIX + "visitKey");
+        if (!k) {
+          k = "visit-" + randomId();
+          sessionStorage.setItem(STORAGE_PREFIX + "visitKey", k);
+        }
+        return k;
+      }
       const key = STORAGE_PREFIX + "devUserKey";
       let v = localStorage.getItem(key);
       if (!v) {
-        v = "dev-" + crypto.randomUUID();
+        v = "dev-" + randomId();
         localStorage.setItem(key, v);
       }
       return v;
@@ -102,6 +117,36 @@ function createBrowserPlatform(): Platform {
     },
     async close() {
       window.dispatchEvent(new CustomEvent("platform:close-unsupported"));
+    },
+    async share(opts) {
+      try {
+        if (navigator.share) {
+          await navigator.share(opts);
+          return "shared";
+        }
+      } catch (e) {
+        if ((e as Error).name === "AbortError") return "failed";
+      }
+      try {
+        await navigator.clipboard.writeText(opts.url);
+        return "copied";
+      } catch {
+        // http(내부망 주소)에서는 clipboard API가 없다 → 예전 방식으로 복사
+        const ta = document.createElement("textarea");
+        ta.value = opts.url;
+        ta.style.cssText = "position:fixed;opacity:0";
+        document.body.append(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        ta.remove();
+        return ok ? "copied" : "failed";
+      }
+    },
+    hillLink(hillId) {
+      // 개발 중에는 같은 브라우저의 다른 탭에서 친구처럼 열리게 visit를 붙인다 (탭마다 다른 사람)
+      const dev = import.meta.env.DEV;
+      const visit = dev ? "&visit" + (new URLSearchParams(location.search).has("emu") ? "&emu" : "") : "";
+      return `${location.origin}${location.pathname}?hill=${encodeURIComponent(hillId)}${visit}`;
     },
     haptic(kind) {
       const ms = kind === "light" ? 8 : kind === "medium" ? 15 : 30;

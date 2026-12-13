@@ -5,21 +5,20 @@ import type { CharacterId } from "../data/characters";
 export interface Prefs {
   nickname: string;
   character: CharacterId | null;
-  soundOn: boolean;
-  lastWishAt: number;
-  arrivals: number;
-  reportedIds: string[];
+  /** 내가 만든 언덕 (지금 진행 중인 것) */
+  myHillId: string | null;
+  /** 모두의 하늘에서 "같은 소원"을 누른 소원 id */
+  sameIds: string[];
 }
 
-const KEY = "prefs";
+// 개발용 ?visit(친구 흉내) 탭은 따로 저장해서 주인 탭의 값과 섞이지 않게 한다
+const KEY = new URLSearchParams(location.search).has("visit") ? "prefs:visit" : "prefs";
 
 const DEFAULTS: Prefs = {
   nickname: "",
   character: null,
-  soundOn: true,
-  lastWishAt: 0,
-  arrivals: 0,
-  reportedIds: [],
+  myHillId: null,
+  sameIds: [],
 };
 
 let cache: Prefs = { ...DEFAULTS };
@@ -43,6 +42,6 @@ export async function updatePrefs(patch: Partial<Prefs>): Promise<void> {
   try {
     await platform.storage.set(KEY, JSON.stringify(cache));
   } catch {
-    // 저장 실패해도 게임은 계속한다
+    // 저장 실패해도 앱은 계속 쓸 수 있다
   }
 }

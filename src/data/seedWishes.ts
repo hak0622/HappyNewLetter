@@ -1,8 +1,14 @@
-import type { Wish } from "../services/wishQueue";
 import type { CharacterId } from "./characters";
 
+export interface SeedWish {
+  id: string;
+  nickname: string;
+  wish: string;
+  character: CharacterId;
+}
+
 /**
- * 처음 레인이 비어 보이지 않게 운영자가 미리 넣어 둔 소원.
+ * 처음 모두의 하늘이 비어 보이지 않게 운영자가 미리 넣어 둔 소원.
  * 실제 사용자가 쓴 것처럼 보이지 않도록 닉네임을 "소원길"로 통일하고 카드 모양을 다르게 보여 준다.
  */
 export const SEED_NICKNAME = "소원길";
@@ -170,13 +176,12 @@ const BY_CHARACTER: Record<CharacterId, string[]> = {
   ],
 };
 
-export const SEED_WISHES: readonly Wish[] = (Object.keys(BY_CHARACTER) as CharacterId[]).flatMap(
+export const SEED_WISHES: readonly SeedWish[] = (Object.keys(BY_CHARACTER) as CharacterId[]).flatMap(
   (character) =>
     BY_CHARACTER[character].map((wish, i) => ({
       id: `seed-${character}-${i}`,
       nickname: SEED_NICKNAME,
       wish,
       character,
-      seed: true,
     })),
 );

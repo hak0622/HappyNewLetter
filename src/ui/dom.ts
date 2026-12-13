@@ -1,5 +1,4 @@
 import { getCharacter, sheetUrl, type CharacterId } from "../data/characters";
-import type { Wish } from "../services/wishQueue";
 
 export function $(selector: string): HTMLElement {
   const el = document.querySelector<HTMLElement>(selector);
@@ -24,26 +23,13 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
-/** 64 시트의 첫 칸(대기 1프레임)에서 얼굴 부분만 보여 주는 배경 스타일 */
-export function applyFace(el: HTMLElement, id: CharacterId, boxPx: number): void {
-  const cell = boxPx * 1.75; // 칸을 상자보다 크게 그려서 얼굴 쪽을 확대
-  el.style.backgroundImage = `url(${sheetUrl(id, 64)})`;
-  el.style.backgroundSize = `${cell * 4}px ${cell * 4}px`;
-  el.style.backgroundPosition = `${-cell * 0.2}px ${-cell * 0.12}px`;
-}
-
-export function wishCard(w: Wish): HTMLDivElement {
-  const face = h("span", { class: "face" });
-  applyFace(face, w.character, 28);
-  const cls = ["wish-card", w.seed ? "seed" : "", w.mine ? "mine" : ""].filter(Boolean).join(" ");
-  const card = h(
-    "div",
-    { class: cls, title: `${getCharacter(w.character).name} · ${w.nickname}` },
-    face,
-    h("span", { class: "nick", textContent: w.nickname }),
-    h("span", { class: "text", textContent: w.wish }),
-  );
-  return card;
+/** 128 시트의 대기 동작(첫 줄 4칸)을 CSS로 재생하는 캐릭터 */
+export function charSprite(id: CharacterId, sizePx: number): HTMLSpanElement {
+  const el = h("span", { class: "char-sprite" });
+  const s = sizePx * getCharacter(id).scale;
+  el.style.setProperty("--s", `${s}px`);
+  el.style.backgroundImage = `url(${sheetUrl(id, 128)})`;
+  return el;
 }
 
 let toastTimer: number | undefined;

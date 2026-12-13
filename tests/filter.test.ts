@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkNickname, checkWish, normalize } from "../src/services/filter";
+import { checkNickname, checkWish, limitChars, normalize } from "../src/services/filter";
 
 describe("normalize", () => {
   it("공백·숫자·특수문자를 지운다", () => {
@@ -40,5 +40,13 @@ describe("checkNickname", () => {
   });
   it("닉네임에도 금칙어 적용", () => {
     expect(checkNickname("병신").ok).toBe(false);
+  });
+});
+
+describe("limitChars", () => {
+  it("정한 글자 수까지만 남긴다 (이모지도 한 글자)", () => {
+    expect(limitChars("가나다라마바사아자차", 8)).toBe("가나다라마바사아");
+    expect(limitChars("짧은글", 8)).toBe("짧은글");
+    expect(limitChars("🎉🎉🎉", 2)).toBe("🎉🎉");
   });
 });

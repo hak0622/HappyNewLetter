@@ -8,29 +8,26 @@
     />
     <meta name="theme-color" content="#1b1f4a" />
     <title>해맞이 소원길</title>
-    <link rel="preload" as="image" href="./assets/chars/yangyang_64.png" />
+    <link rel="preload" as="image" href="./assets/bg_far_panorama.webp" />
+    <style>
+      /* 앱 코드가 뜨기 전부터 보이는 로딩 화면 (서버 연결까지 1~2초) */
+      html, body { margin: 0; background: #1b1f4a; }
+      #boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+        color: #f3eedd; font: 600 15px/1.4 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", sans-serif; }
+      #boot .boot-lantern { width: 30px; height: 94px; background: url(./assets/cheer_lantern.png) center / contain no-repeat;
+        filter: drop-shadow(0 0 14px rgba(255, 196, 110, 0.85)); animation: boot-sway 2.4s ease-in-out infinite; transform-origin: 50% 0; }
+      #boot .boot-dots::after { content: ""; animation: boot-dots 1.2s steps(4) infinite; }
+      @keyframes boot-sway { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+      @keyframes boot-dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+    </style>
   </head>
   <body>
-    <div id="game"></div>
-    <div id="lane" aria-label="다른 사람들의 소원"></div>
-    <div id="hud" hidden>
-      <button id="btn-pause" class="hud-btn" aria-label="일시정지">
-        <span class="pause-icon"></span>
-      </button>
-      <div id="distance" aria-live="polite"></div>
-    </div>
-    <div id="controls" hidden>
-      <div class="ctrl-left">
-        <button class="ctrl" data-key="left" aria-label="왼쪽으로 이동">◀</button>
-        <button class="ctrl" data-key="right" aria-label="오른쪽으로 이동">▶</button>
-      </div>
-      <button class="ctrl ctrl-jump" data-key="jump" aria-label="점프">점프</button>
-    </div>
-    <div id="screens"></div>
-    <div id="rotate">
-      <div class="rotate-box">
-        <div class="rotate-phone"></div>
-        <p>화면을 가로로 돌려 주세요</p>
+    <div id="app">
+      <div id="screens">
+        <div id="boot" role="status">
+          <div class="boot-lantern"></div>
+          <div><span id="boot-text">해돋이 언덕으로 가는 중</span><span class="boot-dots"></span></div>
+        </div>
       </div>
     </div>
     <div id="safe-debug" hidden></div>
