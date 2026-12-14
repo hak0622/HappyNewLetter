@@ -180,7 +180,8 @@ export function showCharacterSelect(initial: CharacterId | null, onNext: (id: Ch
 }
 
 /* ---------------- 2. 닉네임 ---------------- */
-export function showNickname(initial: string, onNext: (nickname: string) => void, onBack: () => void): void {
+// 이전 화면으로는 토스 내비게이션 바의 뒤로가기로 간다 (앱 안에 뒤로가기 버튼을 따로 두지 않는다: 검수 기준)
+export function showNickname(initial: string, onNext: (nickname: string) => void): void {
   const submit = () => {
     const r = checkNickname(f.input.value);
     if (!r.ok) {
@@ -211,7 +212,6 @@ export function showNickname(initial: string, onNext: (nickname: string) => void
         h(
           "div",
           { class: "actions" },
-          h("button", { class: "btn secondary", textContent: "이전", onclick: click(onBack) }),
           h("button", { class: "btn", textContent: "다음", onclick: click(submit) }),
         ),
       ),
@@ -221,7 +221,7 @@ export function showNickname(initial: string, onNext: (nickname: string) => void
 }
 
 /* ---------------- 3. 소원 입력 ---------------- */
-export function showWishInput(opts: { initial: string; onNext: (wish: string) => void; onBack: () => void }): void {
+export function showWishInput(opts: { initial: string; onNext: (wish: string) => void }): void {
   const submit = () => {
     const r = checkWish(f.input.value);
     if (!r.ok) {
@@ -253,7 +253,6 @@ export function showWishInput(opts: { initial: string; onNext: (wish: string) =>
         h(
           "div",
           { class: "actions" },
-          h("button", { class: "btn secondary", textContent: "이전", onclick: click(opts.onBack) }),
           h("button", { class: "btn", textContent: "다음", onclick: click(submit) }),
         ),
       ),
@@ -265,7 +264,7 @@ export function showWishInput(opts: { initial: string; onNext: (wish: string) =>
 /* ---------------- 4. 응원 목표 ---------------- */
 const GOAL_DESC: Record<Goal, string> = { 5: "금방 떠요", 10: "적당해요", 20: "도전해 볼까요" };
 
-export function showGoalSelect(initial: Goal, onDone: (goal: Goal) => Promise<void>, onBack: () => void): void {
+export function showGoalSelect(initial: Goal, onDone: (goal: Goal) => Promise<void>): void {
   let selected: Goal = initial;
   const options = GOAL_OPTIONS.map((g) => {
     const b = h(
@@ -282,19 +281,18 @@ export function showGoalSelect(initial: Goal, onDone: (goal: Goal) => Promise<vo
     return b;
   });
   const error = h("p", { class: "error", role: "alert" });
-  const back = h("button", { class: "btn secondary", textContent: "이전", onclick: click(onBack) });
   const make = h("button", { class: "btn", textContent: "언덕 만들기" });
   // 서버 답을 기다리는 동안 버튼을 잠가서 두 번 눌러도 언덕이 하나만 생기게 한다
   make.onclick = click(async () => {
     if (make.disabled) return;
-    make.disabled = back.disabled = true;
+    make.disabled = true;
     make.textContent = "만드는 중…";
     error.textContent = "";
     try {
       await onDone(selected);
     } catch {
       error.textContent = "언덕을 만들지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요";
-      make.disabled = back.disabled = false;
+      make.disabled = false;
       make.textContent = "언덕 만들기";
     }
   });
@@ -311,7 +309,6 @@ export function showGoalSelect(initial: Goal, onDone: (goal: Goal) => Promise<vo
         h(
           "div",
           { class: "actions" },
-          back,
           make,
         ),
         error,

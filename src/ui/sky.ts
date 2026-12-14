@@ -16,6 +16,7 @@ import { click, confirmDialog, inputField, mountBase, pushOverlay } from "./scre
  */
 
 export interface SkyActions {
+  /** 토스 내비게이션 바의 뒤로가기로 부른다 (화면 안에 뒤로가기 버튼은 두지 않는다: 검수 기준) */
   back(): void;
   /** 그 언덕 보러 가기 */
   visit(hill: Hill): void;
@@ -70,7 +71,6 @@ export function showSky(items: SkyItem[], actions: SkyActions): void {
       h(
         "div",
         { class: "sky-top" },
-        h("button", { class: "chip", textContent: "← 언덕으로", onclick: click(actions.back) }),
         h("div", {}, h("b", { textContent: "모두의 소원" }), h("span", { textContent: count ? ` · 해가 뜬 소원 ${count}개` : "" })),
       ),
       buildLane(items, actions),

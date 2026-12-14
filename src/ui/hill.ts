@@ -61,7 +61,7 @@ export function showHill(
     dev: boolean;
     /** 이미 내 언덕이 있으면 친구 화면에서 "나도 언덕 만들기" 대신 "내 언덕 보러 가기" */
     hasMine: boolean;
-    /** 모두의 소원에서 들어왔으면 왼쪽 위에 돌아가기 버튼 */
+    /** 모두의 소원에서 들어왔으면 토스 뒤로가기로 돌아갈 곳 (화면 안에 뒤로가기 버튼은 두지 않는다: 검수 기준) */
     back?: { label: string; go: () => void };
     actions: HillViewActions;
   },
@@ -104,7 +104,6 @@ export function showHill(
     h(
       "div",
       { class: "hill-title" },
-      opts.back ? h("button", { class: "chip hill-back", textContent: `← ${opts.back.label}`, onclick: click(opts.back.go) }) : null,
       h("span", { class: "owner-name" }),
     ),
     h("div", { class: "progress" }, h("div", { class: "bar" }, bar), h("div", { class: "count" }, "응원 ", count)),
@@ -223,7 +222,7 @@ export function showHill(
         bottom.append(fake);
       }
     } else {
-      // 친구 화면: 할 일 하나만 크게. 모두의 소원에서 왔으면 왼쪽 위 "← 모두의 소원"이 있으니 아래에는 두지 않는다
+      // 친구 화면: 할 일 하나만 크게. 모두의 소원에서 왔으면 토스 뒤로가기로 돌아가니 아래에 "모두의 소원" 버튼을 두지 않는다
       const done = hasCheered(hill, opts.myKey);
       const mineHidden = hill.cheers.some((c) => c.fromKey === opts.myKey && c.hidden);
       const wrap = (main: HTMLElement) => (opts.back ? main : ctaRow(main));

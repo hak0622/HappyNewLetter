@@ -105,7 +105,6 @@ function goNickname(): void {
       await updatePrefs({ nickname: name });
       goWish();
     },
-    goCharacter,
   );
 }
 
@@ -118,7 +117,6 @@ function goWish(): void {
       draftWish = wish;
       goGoal();
     },
-    onBack: () => (prefs().myHillId ? void goHome() : goNickname()),
   });
 }
 
@@ -128,14 +126,15 @@ function goGoal(): void {
     draftGoal,
     async (goal) => {
       draftGoal = goal;
-      if (!character) return goCharacter();
-      const hill = await hills.create({ ownerKey: myKey, nickname, character, wish: draftWish, goal });
+      const ch = character;
+      if (!ch) return goCharacter();
+      // 만드는 동안은 로딩 화면을 덮어 토스 뒤로가기로 화면을 떠나지 않게 한다 (onBack이 로딩 중에는 무시)
+      const hill = await withLoading("언덕을 만들고 있어요", () => hills.create({ ownerKey: myKey, nickname, character: ch, wish: draftWish, goal }));
       await updatePrefs({ myHillId: hill.id });
       draftWish = "";
       openHill(hill, "owner");
       toast("내 언덕이 생겼어요! 친구들에게 응원을 부탁해 보세요", 3000);
     },
-    goWish,
   );
 }
 
