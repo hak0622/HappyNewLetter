@@ -83,7 +83,10 @@ function goWelcome(): void {
       await updatePrefs({ welcomed: true });
       goCharacter();
     },
-    () => void goSky(goWelcome),
+    () => {
+      platform.track("welcome_browse");
+      void goSky(goWelcome);
+    },
   );
 }
 
@@ -132,6 +135,7 @@ function goGoal(): void {
       if (!ch) return goCharacter();
       // 만드는 동안은 로딩 화면을 덮어 토스 뒤로가기로 화면을 떠나지 않게 한다 (onBack이 로딩 중에는 무시)
       const hill = await withLoading("언덕을 만들고 있어요", () => hills.create({ ownerKey: myKey, nickname, character: ch, wish: draftWish, goal }));
+      platform.track("hill_create", { character: ch, goal, renew: renewing });
       await updatePrefs({ myHillId: hill.id });
       draftWish = "";
       openHill(hill, "owner");
@@ -173,6 +177,7 @@ function openHill(hill: Hill, mode: "owner" | "friend", back?: () => void): void
           await updatePrefs({ nickname: nick });
         }
         current = await hills.addCheer(hill.id, { fromKey: myKey, nickname: nick, message });
+        platform.track("cheer_send", { from: "hill" });
         await rememberCheered(hill.id);
         return current;
       },
@@ -209,6 +214,7 @@ async function shareHill(hill: Hill): Promise<void> {
         url,
       })
     : "failed";
+  if (r !== "failed") platform.track("hill_share", { result: r });
   if (r === "copied") toast("링크를 복사했어요. 친구에게 보내 보세요");
   else if (r === "failed") toast("공유하지 못했어요. 다시 시도해 주세요");
 }
@@ -305,6 +311,7 @@ async function goSky(back: () => void): Promise<void> {
         if (now && hasCheered(now, myKey)) await rememberCheered(hl.id);
         throw e;
       }
+      platform.track("cheer_send", { from: "sky" });
       await rememberCheered(hl.id);
     },
     uncheer: async (hl) => {

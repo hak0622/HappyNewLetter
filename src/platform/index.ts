@@ -19,6 +19,13 @@ export interface Insets {
 
 export type HapticKind = "light" | "medium" | "success";
 
+/** 핵심 지표용 행동 이름 */
+export type TrackEvent =
+  | "hill_create" // 언덕을 만들었다 (대표 전환)
+  | "hill_share" // 내 언덕 응원을 부탁하려고 공유했다
+  | "cheer_send" // 다른 사람 언덕에 응원 등불을 달았다
+  | "welcome_browse"; // 소개 화면에서 언덕을 만들기 전에 모두의 소원부터 봤다
+
 export interface Platform {
   readonly name: "browser" | "apps-in-toss";
   setPortrait(): Promise<void>;
@@ -33,6 +40,11 @@ export interface Platform {
   onBack(cb: () => void): () => void;
   close(): Promise<void>;
   haptic(kind: HapticKind): void;
+  /**
+   * 핵심 지표용 행동 기록 (콘솔 '분석 > 이벤트'와 '핵심 지표'에서 이 이름으로 본다).
+   * 기록이 실패해도 앱 동작을 막지 않는다. 닉네임·소원 같은 개인 내용은 넣지 않는다
+   */
+  track(name: TrackEvent, params?: Record<string, string | number | boolean>): void;
   /** 공유하기. 공유 창을 띄웠으면 "shared", 링크를 복사했으면 "copied" */
   share(opts: { title: string; text: string; url: string }): Promise<"shared" | "copied" | "failed">;
   /** 친구가 내 언덕에 들어올 링크 (토스 앱에서는 토스 공유 링크) */
@@ -160,6 +172,10 @@ function createBrowserPlatform(): Platform {
       const ms = kind === "light" ? 8 : kind === "medium" ? 15 : 30;
       // 사용자가 화면을 한 번이라도 누른 뒤에만 (브라우저 정책)
       if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(ms);
+    },
+    track(name, params) {
+      // 브라우저에서는 보내지 않고 개발용으로만 보여 준다
+      console.debug("[track]", name, params ?? {});
     },
   };
 }

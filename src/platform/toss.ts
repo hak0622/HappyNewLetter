@@ -1,4 +1,4 @@
-import { generateHapticFeedback, graniteEvent, SafeArea, Screen, Share, Storage, type HapticFeedbackType } from "@apps-in-toss/web-framework";
+import { Analytics, generateHapticFeedback, graniteEvent, SafeArea, Screen, Share, Storage, type HapticFeedbackType } from "@apps-in-toss/web-framework";
 import type { HapticKind, Insets, Platform } from "./index";
 
 /** 콘솔에 등록한 appName. apps-in-toss.config.ts와 같아야 한다 */
@@ -73,6 +73,13 @@ export function createTossPlatform(): Platform {
     },
     haptic(kind) {
       void generateHapticFeedback({ type: HAPTIC[kind] }).catch(() => {});
+    },
+    track(name, params) {
+      try {
+        void Analytics.log({ log_name: name, log_type: "event", params: params ?? {} })?.catch(() => {});
+      } catch {
+        // 지원하지 않는 토스 앱 버전이면 기록하지 않는다
+      }
     },
   };
 }
