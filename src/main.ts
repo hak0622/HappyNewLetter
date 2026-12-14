@@ -45,6 +45,8 @@ let myKey = "";
 let nickname = "";
 let character: CharacterId | null = null;
 let draftWish = "";
+/** 내 언덕에서 "새 소원 빌기"로 들어온 중인지 (캐릭터 화면에서 뒤로가기하면 언덕으로 돌아간다) */
+let renewing = false;
 let draftGoal: Goal = 5;
 /** 지금 보고 있는 언덕 (내 것 또는 친구 것) */
 let current: Hill | null = null;
@@ -143,6 +145,7 @@ function goGoal(): void {
 let hillBack: (() => void) | null = null;
 
 function openHill(hill: Hill, mode: "owner" | "friend", back?: () => void): void {
+  renewing = false;
   stopWatch();
   current = hill;
   stage = mode === "owner" ? "hill" : "friend";
@@ -158,7 +161,11 @@ function openHill(hill: Hill, mode: "owner" | "friend", back?: () => void): void
       share: () => void shareHill(hill),
       // 모두의 소원에서 왔으면 그대로 돌아가고, 아니면 이 언덕으로 돌아올 수 있게 연다
       toSky: () => (back ? back() : void goSky(() => openHill(current ?? hill, mode))),
-      newWish: () => goWish(),
+      newWish: () => {
+        // 새 소원도 캐릭터부터 다시 고른다 (지금 캐릭터·닉네임이 미리 골라져 있다)
+        renewing = true;
+        goCharacter();
+      },
       makeMine: () => void makeMine(),
       cheer: async (nick, message) => {
         if (!nickname) {
@@ -341,6 +348,7 @@ async function asMine(hill: Hill): Promise<Hill> {
 }
 
 async function goHome(): Promise<void> {
+  renewing = false;
   const mineId = prefs().myHillId;
   const mine = mineId ? await withLoading("내 언덕으로 가는 중", () => hills.get(mineId)) : null;
   const own = mine ? await asMine(mine) : null;
@@ -383,17 +391,17 @@ function onBack(): void {
   }
   switch (stage) {
     case "character":
-      // 아직 소개만 본 사람은 소개로 돌아가고, 그 외에는 나가기
-      if (!prefs().myHillId) goWelcome();
+      // 새 소원 빌기 중이면 언덕으로, 아직 소개만 본 사람은 소개로 돌아가고, 그 외에는 나가기
+      if (renewing) void goHome();
+      else if (!prefs().myHillId) goWelcome();
       else void requestExit();
       break;
     case "nickname":
       goCharacter();
       break;
     case "wish":
-      // 새 소원 빌기 중이면 언덕으로, 처음 만드는 중이면 닉네임으로
-      if (prefs().myHillId) void goHome();
-      else goNickname();
+      // 처음 만들 때도, 새 소원 빌기 때도 닉네임으로
+      goNickname();
       break;
     case "goal":
       goWish();
