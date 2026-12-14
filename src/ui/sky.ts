@@ -50,7 +50,7 @@ export function showSky(items: SkyItem[], actions: SkyActions): void {
     const b = h(
       "button",
       { class: `sky-lantern${it.mine ? " mine" : ""}${it.seed ? " seed" : ""}`, type: "button" },
-      h("img", { src: "./assets/cheer_lantern.png", alt: "" }),
+      h("img", { src: "./assets/cheer_lantern.webp", alt: "" }),
       it.mine ? h("span", { class: "mine-tag", textContent: "내 소원" }) : null,
     );
     b.setAttribute("aria-label", `${it.nickname}님의 소원`);
@@ -225,6 +225,8 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
           class: "link-btn",
           textContent: "신고하기",
           onclick: click(async () => {
+            const sure = await confirmDialog({ title: "이 소원을 신고할까요?", ok: "신고하기", cancel: "그대로 두기" });
+            if (!sure) return;
             close();
             await actions.report(it.hill!);
             toast("신고했어요. 이 소원은 더 이상 보이지 않아요");

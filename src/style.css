@@ -588,7 +588,7 @@ button {
   position: absolute;
   padding: 0;
   border: none;
-  background: url(/assets/cheer_lantern.png) no-repeat center / contain;
+  background: url(/assets/cheer_lantern.webp) no-repeat center / contain;
   transform: translateX(-50%);
   transform-origin: 50% 0;
   pointer-events: auto;
@@ -1583,7 +1583,7 @@ button {
 .loading-lantern {
   width: 30px;
   height: 94px;
-  background: url(/assets/cheer_lantern.png) center / contain no-repeat;
+  background: url(/assets/cheer_lantern.webp) center / contain no-repeat;
   filter: drop-shadow(0 0 14px rgba(255, 196, 110, 0.85));
   transform-origin: 50% 0;
   animation: boot-sway 2.4s ease-in-out infinite;

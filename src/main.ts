@@ -56,7 +56,7 @@ let stopWatch: () => void = () => {};
 /** "같은 소원" 개수 (서버에서 불러온 값 + 내가 방금 누른 것) */
 let sameCounts: Record<string, number> = {};
 /** 모두의 소원에서 돌아갈 곳 */
-let skyBack: () => void = () => void goHome();
+let skyBack: () => void = () => goHomeSafe();
 
 /* ---------- Safe Area: CSS 변수로 내려보낸다 ---------- */
 function applyInsets(i: Insets): void {
@@ -77,6 +77,7 @@ if (shouldShowSafeAreaDebug()) {
 /* ---------- 처음 소개 (한 번만) ---------- */
 function goWelcome(): void {
   stage = "welcome";
+  stopWatch();
   view = null;
   showWelcome(
     async () => {
@@ -93,6 +94,7 @@ function goWelcome(): void {
 /* ---------- 언덕 만들기: 캐릭터 → 닉네임 → 소원 → 응원 목표 ---------- */
 function goCharacter(): void {
   stage = "character";
+  stopWatch();
   view = null;
   showCharacterSelect(character, async (id) => {
     character = id;
@@ -224,7 +226,7 @@ async function makeMine(): Promise<void> {
   const url = new URL(location.href);
   url.searchParams.delete("hill");
   history.replaceState(null, "", url);
-  await goHome();
+  await goHomeSafe();
 }
 
 const FAKE_NAMES = ["하늘", "별빛", "지민", "도윤", "서연", "콩떡", "민준", "하은", "유나", "주원", "봄이", "단비"];
@@ -329,7 +331,13 @@ async function goSky(back: () => void): Promise<void> {
       const on = !ids.includes(id);
       void updatePrefs({ sameIds: on ? [...ids, id] : ids.filter((x) => x !== id) });
       sameCounts[id] = Math.max(0, (sameCounts[id] ?? 0) + (on ? 1 : -1));
-      hills.setSame(id, on).catch(() => toast("잠시 후 다시 눌러 주세요"));
+      hills.setSame(id, on).catch(() => {
+        // 서버가 받지 않았으면 누르기 전으로 되돌린다 (다시 열면 원래 상태로 보인다)
+        const now = prefs().sameIds;
+        void updatePrefs({ sameIds: on ? now.filter((x) => x !== id) : [...now, id] });
+        sameCounts[id] = Math.max(0, (sameCounts[id] ?? 0) + (on ? -1 : 1));
+        toast("같은 소원을 저장하지 못했어요. 잠시 후 다시 눌러 주세요");
+      });
       return on;
     },
     report: async (hl) => {
@@ -367,6 +375,14 @@ async function goHome(): Promise<void> {
   else goCharacter();
 }
 
+/** 화면을 쓰는 중에 내 언덕으로 갈 때: 불러오지 못하면 지금 화면에 머물고 알려 준다 */
+function goHomeSafe(): Promise<void> {
+  return goHome().catch((e: unknown) => {
+    console.error(e);
+    toast("내 언덕을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요", 3000);
+  });
+}
+
 async function route(): Promise<void> {
   const hillId = params.get("hill");
   if (hillId) {
@@ -380,7 +396,7 @@ async function route(): Promise<void> {
     openHill(opened, opened.ownerKey === myKey ? "owner" : "friend");
     return;
   }
-  if (params.has("sky")) return goSky(() => void goHome());
+  if (params.has("sky")) return goSky(() => goHomeSafe());
   await goHome();
 }
 
@@ -399,7 +415,7 @@ function onBack(): void {
   switch (stage) {
     case "character":
       // 새 소원 빌기 중이면 언덕으로, 아직 소개만 본 사람은 소개로 돌아가고, 그 외에는 나가기
-      if (renewing) void goHome();
+      if (renewing) goHomeSafe();
       else if (!prefs().myHillId) goWelcome();
       else void requestExit();
       break;
@@ -431,14 +447,17 @@ window.addEventListener("platform:close-unsupported", () => toast("브라우저�
 
 /* ---------- 시작 ---------- */
 void (async () => {
-  await loadPrefs();
-  nickname = prefs().nickname;
-  character = isCharacterId(prefs().character) ? prefs().character : null;
   void platform.setPortrait();
   if (params.has("hill")) setBootText("친구의 해돋이 언덕을 불러오고 있어요");
   try {
     const t0 = performance.now();
-    myKey = await initStore();
+    // 기기 설정 읽기와 서버 로그인은 서로 기다릴 필요가 없어 함께 시작한다
+    const signingIn = initStore();
+    signingIn.catch(() => {}); // 실패는 아래 await에서 처리한다
+    await loadPrefs();
+    nickname = prefs().nickname;
+    character = isCharacterId(prefs().character) ? prefs().character : null;
+    myKey = await signingIn;
     const t1 = performance.now();
     await route();
     // 토스 앱의 웹 디버그 툴즈(Log 탭)에서 시작이 얼마나 걸렸는지 볼 수 있게 남긴다

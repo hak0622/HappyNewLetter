@@ -1,4 +1,6 @@
+import { readdirSync, rmSync } from "node:fs";
 import { networkInterfaces } from "node:os";
+import { join } from "node:path";
 import { readRelayPublicKeys } from "@apps-in-toss/debugger/relay-keys";
 import { defineConfig, type Plugin } from "vite";
 
@@ -36,6 +38,23 @@ function renameRe2jsEval(): Plugin {
   };
 }
 
+/** 맥이 폴더에 만드는 .DS_Store가 public에서 복사돼 번들(.ait)에 들어가지 않게 빌드 결과에서 지운다 */
+function dropDsStore(): Plugin {
+  let outDir = "dist";
+  return {
+    name: "drop-ds-store",
+    apply: "build",
+    configResolved(c) {
+      outDir = c.build.outDir;
+    },
+    closeBundle() {
+      for (const f of readdirSync(outDir, { recursive: true }) as string[]) {
+        if (f.endsWith(".DS_Store")) rmSync(join(outDir, f));
+      }
+    },
+  };
+}
+
 // 폰 원격 디버거 연결 코드는 AIT_DEBUG_BUILD=1 로 만든 디버그 빌드에만 넣는다 (검수·출시 번들에는 없음)
 const debugBuild = process.env.AIT_DEBUG_BUILD === "1";
 
@@ -43,7 +62,7 @@ export default defineConfig(async ({ command }) => ({
   // 앱인토스 번들(.ait)은 상대 경로로 열리므로 상대 base를 쓴다
   base: "./",
   server: { host: true },
-  plugins: [renameRe2jsEval()],
+  plugins: [renameRe2jsEval(), dropDsStore()],
   define: {
     // 개발 서버에서만 넣는다 (출시 빌드에는 빈 값)
     __DEV_LAN_HOST__: JSON.stringify(command === "serve" ? lanAddress() : ""),

@@ -332,7 +332,8 @@ export class FirebaseHillStore implements HillStore {
     batch.set(doc(this.db, "hills", hillId, "messages", me), { message: cheer.message });
     batch.update(this.hillRef(hillId), { cheerCount: increment(1) });
     try {
-      await batch.commit();
+      // 인터넷이 끊겨 있으면 쓰기가 끝나지 않고 기다리기만 한다 → 정해진 시간 안에 답이 없으면 실패로 본다
+      await withTimeout(batch.commit(), GET_TIMEOUT_MS);
     } catch (e) {
       if (isDenied(e)) throw new Error("응원을 달지 못했어요. 이미 단 응원이 있는지 확인해 주세요");
       throw e;
@@ -417,7 +418,7 @@ export class FirebaseHillStore implements HillStore {
       sunriseSeenAt: serverTimestamp(),
       reportCount: 0,
     });
-    await batch.commit();
+    await withTimeout(batch.commit(), GET_TIMEOUT_MS);
     this.sky = undefined; // 내 소원이 하늘에 바로 보이게
     // 서버에 반영됐으니 이제 메시지를 읽을 수 있다
     return this.after(hillId);
@@ -459,7 +460,7 @@ export class FirebaseHillStore implements HillStore {
     batch.set(doc(this.db, "reports", `${hillId}_${me}`), { targetId: hillId, kind: "hill", reporterUid: me, createdAt: serverTimestamp() });
     batch.update(doc(this.db, "sky", hillId), { reportCount: increment(1) });
     // 이미 신고했으면 규칙에서 막힌다 → 이 기기에서는 이미 숨겼으니 그대로 둔다
-    await batch.commit().catch(() => {});
+    await withTimeout(batch.commit(), GET_TIMEOUT_MS).catch(() => {});
   }
 
   async hideCheer(hillId: string, cheerId: string): Promise<Hill> {
@@ -473,7 +474,7 @@ export class FirebaseHillStore implements HillStore {
       reporterUid: me,
       createdAt: serverTimestamp(),
     });
-    await batch.commit();
+    await withTimeout(batch.commit(), GET_TIMEOUT_MS);
     return this.after(hillId);
   }
 
@@ -519,7 +520,7 @@ export class FirebaseHillStore implements HillStore {
       batch.delete(by);
       batch.update(counter, { count: increment(-1) });
     }
-    await batch.commit();
+    await withTimeout(batch.commit(), GET_TIMEOUT_MS);
     const c = this.same.get(targetId);
     if (c) c.count = Math.max(0, c.count + (on ? 1 : -1));
   }

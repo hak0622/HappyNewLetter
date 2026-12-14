@@ -328,7 +328,7 @@ export function showHill(
       h(
         "div",
         { class: "panel cheer-card" },
-        h("img", { class: "cheer-lantern", src: "./assets/cheer_lantern.png", alt: "" }),
+        h("img", { class: "cheer-lantern", src: "./assets/cheer_lantern.webp", alt: "" }),
         h("p", { class: "cheer-from", textContent: `${c.nickname}님의 응원` }),
         h("p", { class: "cheer-msg", textContent: c.message }),
         h(
@@ -338,10 +338,16 @@ export function showHill(
             class: "btn secondary",
             textContent: "신고하기",
             onclick: click(async () => {
+              const sure = await confirmDialog({ title: "이 응원을 신고할까요?", ok: "신고하기", cancel: "그대로 두기" });
+              if (!sure) return;
               close();
-              hill = await a.hideCheer(c);
-              renderAll();
-              toast("신고했어요. 이 응원은 더 이상 보이지 않아요");
+              try {
+                hill = await a.hideCheer(c);
+                renderAll();
+                toast("신고했어요. 이 응원은 더 이상 보이지 않아요");
+              } catch {
+                toast("신고하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요");
+              }
             }),
           }),
           h("button", { class: "btn", textContent: "닫기", onclick: click(() => close()) }),
@@ -388,6 +394,9 @@ export function showHill(
   async function playSunrise(): Promise<void> {
     if (busy || !canSeeSunrise(hill)) return;
     busy = true;
+    // 서버 기록은 연출과 함께 바로 시작한다 (연출이 끝날 때쯤이면 대개 끝나 있다)
+    const saving = a.sunriseSeen();
+    saving.catch(() => {}); // 실패는 연출이 끝난 뒤에 처리한다
     el.querySelector(".push-banner")?.remove();
     bottom.replaceChildren();
     top.classList.add("fade");
@@ -424,12 +433,24 @@ export function showHill(
     sign.hidden = true;
     fly.cancel();
     sign.classList.remove("flying");
-    hill = await a.sunriseSeen();
+    let ok = true;
+    try {
+      hill = await saving;
+    } catch {
+      ok = false;
+    }
     pano.style.transition = "";
     night.style.transition = "";
     el.classList.remove("rising");
     top.classList.remove("fade");
     busy = false;
+    if (!ok) {
+      // 서버에 기록하지 못했으면 해돋이 전으로 되돌려 다시 누를 수 있게 한다
+      sign.hidden = false;
+      renderAll();
+      toast("해돋이를 저장하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요", 3500);
+      return;
+    }
     renderAll();
     toast("내 소원이 모두의 소원에 올라갔어요");
     // 4) 받은 응원이 옆에 하나씩 열린다
@@ -447,15 +468,23 @@ export function showHill(
 
   function openCheerForm(): void {
     let close = () => {};
+    let sending = false;
     const submit = async () => {
+      if (sending) return;
       const rn = checkNickname(nick.input.value);
       if (!rn.ok) return void (nick.error.textContent = rn.reason);
       const rm = checkCheer(msg.input.value);
       if (!rm.ok) return void (msg.error.textContent = rm.reason);
+      sending = true;
+      sendBtn.disabled = true;
+      sendBtn.textContent = "다는 중…";
       try {
         hill = await a.cheer(nick.input.value.trim(), msg.input.value.trim());
       } catch (e) {
-        msg.error.textContent = (e as Error).message;
+        msg.error.textContent = (e as Error).message || "응원을 달지 못했어요. 잠시 후 다시 시도해 주세요";
+        sending = false;
+        sendBtn.disabled = false;
+        sendBtn.textContent = "등불 달기";
         return;
       }
       close();
@@ -466,6 +495,7 @@ export function showHill(
     };
     const nick = inputField({ value: opts.myNickname, max: NICKNAME_MAX, placeholder: "내 닉네임", enterKeyHint: "next", onEnter: () => msg.input.focus() });
     const msg = inputField({ value: "", max: CHEER_MAX, placeholder: "예: 너라면 꼭 이룰 거야!", enterKeyHint: "done", onEnter: click(() => void submit()) });
+    const sendBtn = h("button", { class: "btn", textContent: "등불 달기", onclick: click(() => void submit()) });
     const face = h("span", { class: "char-still small" }, charSprite(hill.character, 44));
     const el2 = h(
       "section",
@@ -484,7 +514,7 @@ export function showHill(
           "div",
           { class: "actions" },
           h("button", { class: "btn secondary", textContent: "닫기", onclick: click(() => close()) }),
-          h("button", { class: "btn", textContent: "등불 달기", onclick: click(() => void submit()) }),
+          sendBtn,
         ),
       ),
     );
@@ -567,7 +597,7 @@ export function showHill(
       h(
         "div",
         { class: "panel intro-card" },
-        h("img", { class: "done-lantern", src: "./assets/cheer_lantern.png", alt: "" }),
+        h("img", { class: "done-lantern", src: "./assets/cheer_lantern.webp", alt: "" }),
         h("p", { class: "result-title", textContent: "응원 등불을 달았어요" }),
         h("p", {
           class: "sub",

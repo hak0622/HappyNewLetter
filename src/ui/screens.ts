@@ -117,7 +117,7 @@ export function showWelcome(onStart: () => void, onBrowse: () => void): void {
         h(
           "div",
           { class: "welcome-lanterns" },
-          ...[0, 1, 2, 3, 4].map(() => h("img", { src: "./assets/cheer_lantern.png", alt: "" })),
+          ...[0, 1, 2, 3, 4].map(() => h("img", { src: "./assets/cheer_lantern.webp", alt: "" })),
         ),
         h("div", { class: "welcome-chars" }, ...CHARACTERS.map((c) => charSprite(c.id, 64))),
       ),

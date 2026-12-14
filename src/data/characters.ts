@@ -25,5 +25,5 @@ export function isCharacterId(v: unknown): v is CharacterId {
 }
 
 export function sheetUrl(id: CharacterId, size: 64 | 128): string {
-  return `./assets/chars/${id}_${size}.png`;
+  return `./assets/chars/${id}_${size}.webp`;
 }
