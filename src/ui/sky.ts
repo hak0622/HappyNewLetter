@@ -1,5 +1,4 @@
-import { getCharacter } from "../data/characters";
-import { SEED_NICKNAME } from "../data/seedWishes";
+import { getCharacter, SELECTABLE, type CharacterId } from "../data/characters";
 import { CHEER_MAX, checkCheer } from "../services/filter";
 import { letterCount, type Hill } from "../services/hills";
 import type { SkyItem } from "../services/skyItems";
@@ -43,7 +42,7 @@ const PER_ROPE = 5;
 export function showSky(items: SkyItem[], actions: SkyActions): void {
   const mine = items.find((x) => x.mine);
   const ropes = h("div", { class: "wall-ropes" });
-  const empty = h("p", { class: "wall-empty", hidden: true, textContent: "찾는 소원이 없어요" });
+  const empty = h("p", { class: "wall-empty", hidden: true, textContent: "아직 올라온 소원이 없어요. 첫 소원의 주인공이 되어 보세요" });
   const scroll = h("div", { class: "wall-scroll" }, ropes, empty);
   const more = h("p", { class: "wall-more", hidden: true, textContent: "아래로 내리면 편지가 더 있어요 ↓" });
 
@@ -102,56 +101,146 @@ export function showSky(items: SkyItem[], actions: SkyActions): void {
   };
   scroll.addEventListener("scroll", updateMore, { passive: true });
 
-  // 소원이나 닉네임으로 찾기
-  const search = h("input", { type: "search", placeholder: "소원이나 닉네임으로 찾기", enterKeyHint: "search" }) as HTMLInputElement;
-  search.setAttribute("aria-label", "소원이나 닉네임으로 찾기");
-  search.addEventListener("input", () => {
-    const q = search.value.trim().toLowerCase();
-    render(q ? items.filter((x) => x.wish.toLowerCase().includes(q) || x.nickname.toLowerCase().includes(q)) : items);
-  });
-  search.addEventListener("keydown", (e) => e.key === "Enter" && search.blur());
-  const searchBox = h("label", { class: "wall-search" }, search);
-  searchBox.insertAdjacentHTML(
-    "beforeend",
-    '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
-  );
+  // 소원 찾기: "검색"을 누르면 위에서 시트가 내려온다 (빨랫줄 화면은 그대로 둔다)
+  const ICON =
+    '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  const openBtn = h("button", { class: "wall-mine-go wall-search-open", type: "button", ariaLabel: "소원이나 닉네임으로 찾기" });
+  openBtn.innerHTML = `<span>검색</span>${ICON.replace('width="20" height="20"', 'width="14" height="14"')}`;
+  const openSearch = () => showSearch(items, actions, ICON, () => render(items));
+  openBtn.onclick = click(openSearch);
 
-  // 내 소원 편지 바로 가기
-  const mineBar = mine
-    ? (() => {
-        const n = mine.hill ? letterCount(mine.hill) : 0;
-        const bar = h(
-          "button",
-          { class: "wall-mine", type: "button" },
-          h("span", { class: "wall-mine-text" }, h("b", { textContent: "📌 내 소원 편지 " }), `“${mine.wish}”`, n ? h("small", { textContent: ` 응원 ${n}` }) : null),
-          h("span", { class: "wall-mine-go", textContent: "보기 ›" }),
-        );
-        bar.onclick = click(() => showDetail(mine, actions, () => render(items)));
-        return bar;
-      })()
-    : null;
+  // 내 소원 편지 바로 가기 + 검색 (내 소원이 없으면 검색 안내만)
+  const mineBar = (() => {
+    if (!mine) {
+      const hint = h("button", { class: "wall-mine-main", type: "button" }, h("span", { class: "wall-mine-text", textContent: "소원이나 닉네임으로 찾아보세요" }));
+      hint.onclick = click(openSearch);
+      return h("div", { class: "wall-mine" }, hint, openBtn);
+    }
+    const n = mine.hill ? letterCount(mine.hill) : 0;
+    const main = h(
+      "button",
+      { class: "wall-mine-main", type: "button" },
+      h("span", { class: "wall-mine-text" }, h("b", { textContent: "📌 내 소원 편지 " }), `“${mine.wish}”`, n ? h("small", { textContent: ` 응원 ${n}` }) : null),
+      h("span", { class: "wall-mine-go", textContent: "보기 ›" }),
+    );
+    main.onclick = click(() => showDetail(mine, actions, () => render(items)));
+    return h("div", { class: "wall-mine" }, main, openBtn);
+  })();
 
-  mountBase(
+  const top = h(
+    "div",
+    { class: "wall-top" },
     h(
-      "section",
-      { class: "screen wall" },
-      h(
-        "div",
-        { class: "wall-top" },
-        h(
-          "div",
-          { class: "wall-head" },
-          h("b", { textContent: "모두의 소원" }),
-          h("span", { class: "wall-total", innerHTML: `소원 <em>${items.length.toLocaleString("ko-KR")}</em>개 ✨` }),
-        ),
-        searchBox,
-        mineBar,
-      ),
-      scroll,
-      more,
+      "div",
+      { class: "wall-head" },
+      h("b", { textContent: "모두의 소원" }),
+      h("span", { class: "wall-total", innerHTML: `소원 <em>${items.length.toLocaleString("ko-KR")}</em>개 ✨` }),
     ),
+    mineBar,
   );
+  mountBase(h("section", { class: "screen wall" }, top, scroll, more));
   render(items);
+}
+
+/** 소원 찾기 시트: 위쪽 검색 칸 + 주제 버튼 + 결과 목록. 결과를 누르면 소원 카드가 열린다 */
+function showSearch(items: SkyItem[], actions: SkyActions, icon: string, onChange: () => void): void {
+  let close = () => {};
+  let theme: CharacterId | null = null;
+  const input = h("input", { type: "search", placeholder: "소원이나 닉네임으로 찾기", enterKeyHint: "search" }) as HTMLInputElement;
+  input.setAttribute("aria-label", "소원이나 닉네임으로 찾기");
+  // 글자 칸이 먼저, 돋보기는 오른쪽 끝
+  const box = h("label", { class: "wall-search" }, input);
+  box.insertAdjacentHTML("beforeend", icon);
+  const chips = h(
+    "div",
+    { class: "search-chips" },
+    ...SELECTABLE.map((c) => {
+      const chip = h("button", { class: "search-chip", type: "button", textContent: `#${c.meaning}` });
+      chip.dataset.id = c.id;
+      chip.onclick = click(() => {
+        theme = theme === c.id ? null : c.id;
+        update();
+      });
+      return chip;
+    }),
+  );
+  const summary = h("p", { class: "search-summary" });
+  const list = h("ul", { class: "search-list" });
+  const PAGE = 20;
+  let results: SkyItem[] = [];
+  let shown = 0;
+
+  const row = (it: SkyItem) => {
+    const n = actions.sameCount(it.id);
+    const li = h(
+      "li",
+      {},
+      h(
+        "button",
+        { type: "button", class: "search-item" },
+        h("span", { class: "search-face" }, charImg(it.character, 44)),
+        h(
+          "span",
+          { class: "search-text" },
+          h("b", {}, it.nickname, it.mine ? h("em", { textContent: "내 소원" }) : null),
+          h("span", { textContent: it.wish }),
+        ),
+        n > 0 ? h("small", { textContent: `♥ ${n}` }) : null,
+      ),
+    );
+    (li.firstElementChild as HTMLElement).onclick = click(() =>
+      showDetail(it, actions, () => {
+        onChange();
+        update();
+      }),
+    );
+    return li;
+  };
+
+  const update = () => {
+    const q = input.value.trim().toLowerCase();
+    for (const chip of chips.children) (chip as HTMLElement).classList.toggle("on", (chip as HTMLElement).dataset.id === theme);
+    const found = items.filter(
+      (x) => (!theme || x.character === theme) && (!q || x.wish.toLowerCase().includes(q) || x.nickname.toLowerCase().includes(q)),
+    );
+    // 검색어나 주제를 고르기 전에는 목록을 띄우지 않는다 (소원이 많아도 시트가 가볍게)
+    const filtered = q || theme;
+    summary.textContent = filtered
+      ? found.length
+        ? `찾은 소원 ${found.length}개`
+        : "찾는 소원이 없어요. 다른 말로 찾아보세요"
+      : "주제를 고르거나 소원·닉네임으로 찾아보세요";
+    // 처음에는 20개만 그리고, 아래 끝에 가까워지면 20개씩 더 붙인다
+    results = filtered ? found : [];
+    shown = Math.min(PAGE, results.length);
+    list.replaceChildren(...results.slice(0, shown).map(row));
+    list.scrollTop = 0;
+  };
+  const more = () => {
+    if (shown >= results.length) return;
+    if (list.scrollHeight - list.clientHeight - list.scrollTop > 120) return;
+    const next = results.slice(shown, shown + PAGE);
+    shown += next.length;
+    list.append(...next.map(row));
+  };
+  list.addEventListener("scroll", more, { passive: true });
+  input.addEventListener("input", update);
+  input.addEventListener("keydown", (e) => e.key === "Enter" && input.blur());
+
+  const sheet = h(
+    "div",
+    { class: "search-sheet" },
+    h("div", { class: "search-top" }, box, h("button", { class: "search-close", type: "button", textContent: "닫기", onclick: click(() => close()) })),
+    chips,
+    summary,
+    list,
+  );
+  const el = h("section", { class: "screen search-screen" }, sheet);
+  el.addEventListener("click", (e) => e.target === el && close());
+  el.addEventListener("overlay:dismiss", () => close());
+  close = pushOverlay(el);
+  update();
+  setTimeout(() => input.focus(), 250);
 }
 
 function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): void {
@@ -288,7 +377,6 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
       h("p", { class: "detail-nick", textContent: it.mine ? `${it.nickname} (나)` : it.nickname }),
       h("p", { class: "detail-wish", textContent: it.wish }),
       h("p", { class: "notice", textContent: meta.join(" · ") }),
-      it.seed && it.nickname === SEED_NICKNAME ? h("p", { class: "notice", textContent: "해맞이 소원이 미리 준비한 소원이에요" }) : null,
       cheerBox,
       locked ? invite : null,
       h("div", { class: "detail-foot" }, h("button", { class: "link-btn", textContent: "닫기", onclick: click(() => close()) }), visit, report),

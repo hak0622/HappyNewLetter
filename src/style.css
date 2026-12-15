@@ -1809,6 +1809,32 @@ button {
   -webkit-appearance: none;
 }
 
+/* "내 소원 편지" 줄: 왼쪽은 내 소원 바로 가기, 오른쪽 끝에 "검색" */
+.wall-mine-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  align-self: stretch;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wall-search-open {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  background: none;
+  cursor: pointer;
+  font-family: inherit;
+}
+
 .wall-mine {
   display: flex;
   align-items: center;
