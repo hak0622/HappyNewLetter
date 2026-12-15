@@ -146,9 +146,9 @@ export interface HillStore {
   /** 주인이 받은 응원을 신고하면 숨긴다 */
   hideCheer(hillId: string, cheerId: string): Promise<Hill>;
   /** 언덕이 바뀌면(새 응원 등) 알려 준다. 돌려준 함수를 부르면 그만 듣는다 */
-  watch(hillId: string, cb: (hill: Hill) => void): () => void;
-  /** "같은 소원" 개수 (소원 id → 개수). ids를 주면 그 소원 것만 (없으면 전부) */
-  sameCounts(ids?: readonly string[]): Promise<Record<string, number>>;
+  watch(hillId: string, cb: (hill: Hill) => void, onGone?: () => void): () => void;
+  /** "같은 소원" 개수 (소원 id → 개수). 준 소원 것만 읽는다 */
+  sameCounts(ids: readonly string[]): Promise<Record<string, number>>;
   /** "같은 소원" 누르기(on) / 취소(off) */
   setSame(targetId: string, on: boolean): Promise<void>;
 }
@@ -284,7 +284,11 @@ export class LocalHillStore implements HillStore {
     return () => window.removeEventListener("storage", handler);
   }
 
-  async sameCounts(_ids?: readonly string[]): Promise<Record<string, number>> {
+  async sameCounts(_ids: readonly string[]): Promise<Record<string, number>> {
+    return this.allSame();
+  }
+
+  private async allSame(): Promise<Record<string, number>> {
     try {
       const raw = await platform.storage.get(SAME_KEY);
       return raw ? (JSON.parse(raw) as Record<string, number>) : {};
@@ -294,7 +298,7 @@ export class LocalHillStore implements HillStore {
   }
 
   async setSame(targetId: string, on: boolean): Promise<void> {
-    const all = await this.sameCounts();
+    const all = await this.allSame();
     all[targetId] = Math.max(0, (all[targetId] ?? 0) + (on ? 1 : -1));
     await platform.storage.set(SAME_KEY, JSON.stringify(all));
   }
