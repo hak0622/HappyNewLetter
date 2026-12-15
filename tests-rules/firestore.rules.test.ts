@@ -3,7 +3,7 @@
  *   npm run test:rules
  */
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from "@firebase/rules-unit-testing";
-import { deleteDoc, doc, getDoc, getDocs, collection, increment, serverTimestamp, setDoc, updateDoc, writeBatch, type Firestore } from "firebase/firestore";
+import { deleteDoc, doc, documentId, getDoc, getDocs, collection, increment, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where, writeBatch, type Firestore } from "firebase/firestore";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, it } from "vitest";
 
@@ -121,6 +121,35 @@ describe("해돋이와 모두의 하늘", () => {
     await assertSucceeds(getDocs(collection(db(OWNER), "hills", "h1", "messages")));
     await assertFails(getDocs(collection(db(OTHER), "hills", "h1", "messages")));
     await assertSucceeds(getDocs(collection(db(OTHER), "sky")));
+  });
+  it("새 우체통(목표 없음)은 만들면서 바로 모두의 소원에 올린다", async () => {
+    const d = db(OWNER);
+    const b = writeBatch(d);
+    b.set(doc(d, "hills", "h2"), { ...hillData(), goal: 0 });
+    b.set(doc(d, "sky", "h2"), { ownerUid: OWNER, nickname: "해달이", character: "beom", wish: "합격하기", sunriseSeenAt: serverTimestamp(), reportCount: 0 });
+    await assertSucceeds(b.commit());
+  });
+  it("남의 우체통 소원은 모두의 소원에 못 올린다", async () => {
+    await seedHill({ goal: 0 });
+    const d = db(FRIEND);
+    await assertFails(setDoc(doc(d, "sky", "h1"), { ownerUid: FRIEND, nickname: "해달이", character: "beom", wish: "합격하기", sunriseSeenAt: serverTimestamp(), reportCount: 0 }));
+  });
+  // 이 테스트는 2027년 1월 1일 0시(한국 시간) 전에 돌린다는 전제다
+  it("새 우체통은 1월 1일 0시 전에는 편지가 아무리 많아도 해돋이를 못 보고, 주인도 편지를 못 읽는다", async () => {
+    await seedHill({ goal: 0, cheerCount: 0 });
+    await cheerBatch(db(FRIEND), FRIEND).commit();
+    await assertFails(updateDoc(doc(db(OWNER), "hills", "h1"), { sunriseSeen: true, sunriseSeenAt: serverTimestamp() }));
+    await assertFails(getDocs(collection(db(OWNER), "hills", "h1", "messages")));
+  });
+  it("앱이 쓰는 묶음 읽기: 최근 응원 목록, 해돋이 뒤 메시지 여러 통 한 번에", async () => {
+    await seedHill({ cheerCount: 5 });
+    await cheerBatch(db(FRIEND), FRIEND).commit();
+    await assertSucceeds(getDocs(query(collection(db(OTHER), "hills", "h1", "cheers"), orderBy("createdAt", "desc"), limit(28))));
+    const msgs = (d: Firestore) => getDocs(query(collection(d, "hills", "h1", "messages"), where(documentId(), "in", [FRIEND, OTHER])));
+    await assertFails(msgs(db(OWNER)));
+    await assertSucceeds(sunriseBatch(db(OWNER)).commit());
+    await assertSucceeds(msgs(db(OWNER)));
+    await assertFails(msgs(db(OTHER)));
   });
   it("하늘에 소원을 바꿔 올릴 수 없다", async () => {
     await seedHill({ cheerCount: 5 });

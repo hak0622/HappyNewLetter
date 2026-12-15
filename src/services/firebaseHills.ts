@@ -17,25 +17,29 @@ import {
   type DocumentData,
   type DocumentSnapshot,
   type Firestore,
+  type QueryDocumentSnapshot,
   type QuerySnapshot,
 } from "firebase/firestore";
 import { isCharacterId } from "../data/characters";
 import { platform } from "../platform";
 import { addSecret, hasSecret, keepOnly, newSecret, restoreSecrets, secretsOf } from "./ownerKeys";
-import { GOAL_OPTIONS, hasCheered, type Cheer, type Goal, type Hill, type HillStore } from "./hills";
+import { GOAL_OPTIONS, NEW_YEAR, RECENT_CHEERS, hasCheered, type Cheer, type Goal, type Hill, type HillStore } from "./hills";
 
 /**
  * Firestore에 저장하는 언덕. 규칙은 firestore.rules (주인만 메시지 읽기, 한 사람 한 번 응원 등).
  *
  *  hills/{id}                 언덕 (링크로 하나씩만 읽기)
  *  hills/{id}/cheers/{uid}    응원 등불: 닉네임 (공개)
- *  hills/{id}/messages/{uid}  응원 메시지 (주인이 해돋이를 본 뒤에만)
- *  sky/{id}                   모두의 소원에 올라간 소원
+ *  hills/{id}/messages/{uid}  응원 메시지 (주인이 해돋이를 본 뒤에만. 해돋이는 1월 1일 0시부터)
+ *  sky/{id}                   모두의 소원에 올라간 소원 (우체통을 만들 때 함께 올린다)
  *  same/{targetId}            같은 소원 개수,  same/{targetId}/by/{uid}
  *  reports/{targetId_uid}     신고
  *
  * 무료 플랜(하루 읽기 5만 번)에 맞춰 읽기를 아낀다.
  *  - 언덕 하나에 실시간 구독 하나만 두고, get/watch/응원/해돋이가 모두 그 구독의 최신 값을 같이 쓴다
+ *  - 편지 수에 제한이 없어서, 구독은 최근 응원 RECENT_CHEERS통과 내가 단 응원만 읽는다 (개수는 cheerCount).
+ *    전체 목록은 "보낸 사람 보기"처럼 필요할 때만 getAll로 읽는다
+ *  - 응원 메시지는 한 통씩 묻지 않고 30통씩 묶어서 한 번에 읽는다
  *  - 응원 메시지는 한 번 읽으면 기억해 두고, 새로 생긴 것만 읽는다 (메시지는 바뀌지 않는다)
  *  - 모두의 소원 목록과 같은 소원 개수는 몇 분 동안 기억해 두고 다시 쓴다
  */
@@ -61,7 +65,7 @@ function millis(v: unknown): number {
 }
 
 function toGoal(v: unknown): Goal {
-  return (GOAL_OPTIONS as readonly number[]).includes(v as number) ? (v as Goal) : 5;
+  return (GOAL_OPTIONS as readonly number[]).includes(v as number) ? (v as Goal) : NEW_YEAR;
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
@@ -81,7 +85,10 @@ function isDenied(e: unknown): boolean {
 /** 언덕 하나의 실시간 구독 (언덕 문서 + 응원 목록) */
 interface Live {
   hillSnap?: DocumentSnapshot<DocumentData>;
+  /** 최근 응원 RECENT_CHEERS통 */
   cheerSnap?: QuerySnapshot<DocumentData>;
+  /** 내가 단 응원 (최근 목록에 없어도 "이미 응원했어요"를 알아야 한다) */
+  mineSnap?: DocumentSnapshot<DocumentData>;
   /** undefined: 아직 모름, null: 없는 언덕 */
   hill?: Hill | null;
   listeners: Set<(hill: Hill) => void>;
@@ -119,13 +126,17 @@ export class FirebaseHillStore implements HillStore {
       createdAt: millis(d.createdAt),
       sunriseSeenAt: d.sunriseSeen ? millis(d.sunriseSeenAt) : undefined,
       cheers,
+      cheerTotal: typeof d.cheerCount === "number" ? d.cheerCount : undefined,
     };
   }
 
-  private toCheers(snap: QuerySnapshot<DocumentData>, messages: Map<string, string>): Cheer[] {
-    return snap.docs
+  /** 응원 문서들 → 응원 목록 (오래된 순). 같은 문서가 두 번 와도 한 번만 */
+  private toCheers(docs: DocumentSnapshot<DocumentData>[], messages: Map<string, string>): Cheer[] {
+    const seen = new Set<string>();
+    return docs
+      .filter((c) => c.exists() && !seen.has(c.id) && (seen.add(c.id), true))
       .map((c): Cheer => {
-        const d = c.data({ serverTimestamps: "estimate" });
+        const d = c.data({ serverTimestamps: "estimate" })!;
         return {
           id: c.id,
           fromKey: c.id,
@@ -146,18 +157,29 @@ export class FirebaseHillStore implements HillStore {
     let known = this.messages.get(hillId);
     if (!known) this.messages.set(hillId, (known = new Map()));
     const me = this.uid();
-    const want = ownerUid === me && sunriseSeen ? cheerIds : cheerIds.includes(me) ? [me] : [];
+    const opened = ownerUid === me && sunriseSeen;
+    const want = opened ? cheerIds : cheerIds.includes(me) ? [me] : [];
     const missing = want.filter((id) => !known.has(id));
-    await Promise.all(
-      missing.map(async (id) => {
-        try {
-          const m = await getDoc(doc(this.db, "hills", hillId, "messages", id));
-          known.set(id, m.exists() ? String(m.data().message ?? "") : "");
-        } catch {
-          // 해돋이를 막 눌러 서버에 아직 반영 전이면 막힐 수 있다 → 기억하지 않고 다음에 다시 읽는다
-        }
-      }),
-    );
+    if (missing.length === 0) return known;
+    const remember = (id: string, message: unknown) => known.set(id, String(message ?? ""));
+    try {
+      if (!opened) {
+        // 응원한 사람은 자기 메시지 하나만
+        const m = await getDoc(doc(this.db, "hills", hillId, "messages", me));
+        remember(me, m.exists() ? m.data().message : "");
+      } else {
+        const chunks: string[][] = [];
+        for (let i = 0; i < missing.length; i += IN_MAX) chunks.push(missing.slice(i, i + IN_MAX));
+        const snaps = await withTimeout(
+          Promise.all(chunks.map((c) => getDocs(query(collection(this.db, "hills", hillId, "messages"), where(documentId(), "in", c))))),
+          GET_TIMEOUT_MS,
+        );
+        for (const id of missing) remember(id, "");
+        for (const snap of snaps) snap.forEach((m) => remember(m.id, m.data().message));
+      }
+    } catch {
+      // 해돋이를 막 눌러 서버에 아직 반영 전이면 막힐 수 있다 → 기억하지 않고 다음에 다시 읽는다
+    }
     return known;
   }
 
@@ -165,14 +187,14 @@ export class FirebaseHillStore implements HillStore {
   private async build(live: Live): Promise<Hill | null> {
     const hs = live.hillSnap!;
     if (!hs.exists()) return null;
-    const cs = live.cheerSnap!;
+    const docs: DocumentSnapshot<DocumentData>[] = [...live.cheerSnap!.docs, live.mineSnap!];
     const d = hs.data();
-    const messages = await this.readMessages(hs.id, d.ownerUid, !!d.sunriseSeen, cs.docs.map((c) => c.id));
-    return this.toHill(hs, this.toCheers(cs, messages));
+    const messages = await this.readMessages(hs.id, d.ownerUid, !!d.sunriseSeen, docs.filter((c) => c.exists()).map((c) => c.id));
+    return this.toHill(hs, this.toCheers(docs, messages));
   }
 
   private async refresh(live: Live): Promise<Hill | null> {
-    if (!live.hillSnap || !live.cheerSnap) return live.hill ?? null;
+    if (!live.hillSnap || !live.cheerSnap || !live.mineSnap) return live.hill ?? null;
     const mine = ++live.seq;
     const hill = await this.build(live);
     if (mine !== live.seq) return hill; // 그사이 더 새 값이 왔다
@@ -223,10 +245,19 @@ export class FirebaseHillStore implements HillStore {
       },
       (e) => this.fail(hillId, live, e),
     );
+    const cheers = collection(this.db, "hills", hillId, "cheers");
     const off2 = onSnapshot(
-      collection(this.db, "hills", hillId, "cheers"),
+      query(cheers, orderBy("createdAt", "desc"), limit(RECENT_CHEERS)),
       (s) => {
         live.cheerSnap = s;
+        update();
+      },
+      (e) => this.fail(hillId, live, e),
+    );
+    const off3 = onSnapshot(
+      doc(cheers, this.uid()),
+      (s) => {
+        live.mineSnap = s;
         update();
       },
       (e) => this.fail(hillId, live, e),
@@ -234,6 +265,7 @@ export class FirebaseHillStore implements HillStore {
     live.stop = () => {
       off1();
       off2();
+      off3();
     };
     return live;
   }
@@ -271,11 +303,23 @@ export class FirebaseHillStore implements HillStore {
     };
   }
 
+  async getAll(hillId: string): Promise<Hill> {
+    const hill = await this.get(hillId);
+    if (!hill) throw new Error("우체통을 찾을 수 없어요");
+    // 최근 목록에 다 들어 있으면 더 읽지 않는다
+    const recent = this.live.get(hillId)?.cheerSnap;
+    if (recent && recent.size < RECENT_CHEERS) return hill;
+    const snap = await withTimeout(getDocs(collection(this.db, "hills", hillId, "cheers")), GET_TIMEOUT_MS);
+    const docs: QueryDocumentSnapshot<DocumentData>[] = snap.docs;
+    const messages = await this.readMessages(hillId, hill.ownerKey, !!hill.sunriseSeenAt, docs.map((c) => c.id));
+    return { ...hill, cheers: this.toCheers(docs, messages) };
+  }
+
   /** 방금 쓴 내용을 반영한 언덕 (구독이 이미 받아 둔 값을 쓰고, 새로 읽지 않는다) */
   private async after(hillId: string): Promise<Hill> {
     const live = this.live.get(hillId);
     const hill = live ? await this.refresh(live) : await this.get(hillId);
-    if (!hill) throw new Error("언덕을 찾을 수 없어요");
+    if (!hill) throw new Error("우체통을 찾을 수 없어요");
     return hill;
   }
 
@@ -305,6 +349,8 @@ export class FirebaseHillStore implements HillStore {
       hidden: false,
       sunriseSeen: false,
     });
+    // 소원은 처음부터 모두의 소원에 올린다
+    batch.set(doc(this.db, "sky", ref.id), this.skyDoc(input));
     // 비밀 열쇠: 로그인 정보가 지워져도 이 기기에서 주인을 되찾게 (서버에 쓰기 전에 기기에 먼저 둔다)
     const secret = newSecret();
     await addSecret(ref.id, secret);
@@ -324,9 +370,9 @@ export class FirebaseHillStore implements HillStore {
   async addCheer(hillId: string, cheer: Omit<Cheer, "id" | "createdAt">): Promise<Hill> {
     const me = this.uid();
     const current = await this.get(hillId);
-    if (!current) throw new Error("언덕을 찾을 수 없어요");
-    if (current.ownerKey === me) throw new Error("내 언덕에는 응원을 달 수 없어요");
-    if (hasCheered(current, me)) throw new Error("이미 응원을 달았어요");
+    if (!current) throw new Error("우체통을 찾을 수 없어요");
+    if (current.ownerKey === me) throw new Error("내 우체통에는 편지를 보낼 수 없어요");
+    if (hasCheered(current, me)) throw new Error("이미 응원 편지를 보냈어요");
     const batch = writeBatch(this.db);
     batch.set(doc(this.db, "hills", hillId, "cheers", me), { nickname: cheer.nickname, createdAt: serverTimestamp(), hidden: false });
     batch.set(doc(this.db, "hills", hillId, "messages", me), { message: cheer.message });
@@ -335,7 +381,7 @@ export class FirebaseHillStore implements HillStore {
       // 인터넷이 끊겨 있으면 쓰기가 끝나지 않고 기다리기만 한다 → 정해진 시간 안에 답이 없으면 실패로 본다
       await withTimeout(batch.commit(), GET_TIMEOUT_MS);
     } catch (e) {
-      if (isDenied(e)) throw new Error("응원을 달지 못했어요. 이미 단 응원이 있는지 확인해 주세요");
+      if (isDenied(e)) throw new Error("편지를 보내지 못했어요. 이미 보낸 편지가 있는지 확인해 주세요");
       throw e;
     }
     // 내가 쓴 메시지는 다시 읽지 않아도 안다
@@ -405,23 +451,28 @@ export class FirebaseHillStore implements HillStore {
 
   async markSunriseSeen(hillId: string): Promise<Hill> {
     const hill = await this.get(hillId);
-    if (!hill) throw new Error("언덕을 찾을 수 없어요");
+    if (!hill) throw new Error("우체통을 찾을 수 없어요");
     if (hill.sunriseSeenAt) return hill;
     const batch = writeBatch(this.db);
     batch.update(this.hillRef(hillId), { sunriseSeen: true, sunriseSeenAt: serverTimestamp() });
-    // 모두의 소원에 올린다
-    batch.set(doc(this.db, "sky", hillId), {
-      ownerUid: this.uid(),
-      nickname: hill.nickname,
-      character: hill.character,
-      wish: hill.wish,
-      sunriseSeenAt: serverTimestamp(),
-      reportCount: 0,
-    });
     await withTimeout(batch.commit(), GET_TIMEOUT_MS);
-    this.sky = undefined; // 내 소원이 하늘에 바로 보이게
+    // 예전(목표가 있던) 우체통이라 아직 모두의 소원에 없을 수 있으면 지금 올린다.
+    // 새 우체통은 만들 때 이미 올라가 있어 요청하지 않는다
+    if (hill.goal !== NEW_YEAR) await this.publish(hillId);
     // 서버에 반영됐으니 이제 메시지를 읽을 수 있다
     return this.after(hillId);
+  }
+
+  /** 모두의 소원 문서 (sunriseSeenAt 이름은 예전 그대로 두고, 올린 시각으로 쓴다) */
+  private skyDoc(h: Pick<Hill, "nickname" | "character" | "wish">) {
+    return { ownerUid: this.uid(), nickname: h.nickname, character: h.character, wish: h.wish, sunriseSeenAt: serverTimestamp(), reportCount: 0 };
+  }
+
+  async publish(hillId: string): Promise<void> {
+    const hill = await this.get(hillId).catch(() => null);
+    if (!hill || hill.ownerKey !== this.uid()) return;
+    await withTimeout(setDoc(doc(this.db, "sky", hillId), this.skyDoc(hill)), GET_TIMEOUT_MS).catch(() => {});
+    this.sky = undefined; // 내 소원이 바로 보이게
   }
 
   async listSky(): Promise<Hill[]> {
@@ -438,9 +489,8 @@ export class FirebaseHillStore implements HillStore {
             nickname: d.nickname,
             character: isCharacterId(d.character) ? d.character : "yangyang",
             wish: d.wish,
-            goal: 5,
+            goal: NEW_YEAR,
             createdAt: millis(d.sunriseSeenAt),
-            sunriseSeenAt: millis(d.sunriseSeenAt),
             // 모두의 소원 목록에는 응원 내용이 없다 (언덕을 열면 불러온다)
             cheers: [],
           };

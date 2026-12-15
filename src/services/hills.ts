@@ -1,5 +1,6 @@
 import type { CharacterId } from "../data/characters";
 import { platform } from "../platform";
+import { now as clockNow } from "./clock";
 import { randomId } from "./id";
 import { addSecret, keepOnly, newSecret, secretsOf } from "./ownerKeys";
 
@@ -10,8 +11,45 @@ import { addSecret, keepOnly, newSecret, secretsOf } from "./ownerKeys";
  *  - LocalHillStore (아래): 이 기기(localStorage)에만 저장하는 흉내 서버. 테스트와 설정이 없을 때 쓴다
  */
 
+/** 예전 우체통의 응원 목표 (목표만큼 모이면 바로 열렸다). 새 우체통은 목표 없이 NEW_YEAR(0) */
 export const GOAL_OPTIONS = [5, 10, 20] as const;
-export type Goal = (typeof GOAL_OPTIONS)[number];
+/** 목표 없음: 편지 수 제한 없이 받고, 1월 1일 0시에 한꺼번에 열린다 */
+export const NEW_YEAR = 0;
+export type Goal = (typeof GOAL_OPTIONS)[number] | typeof NEW_YEAR;
+
+/** 편지가 한꺼번에 열리는 시각: 2027년 1월 1일 0시 (한국 시간). firestore.rules의 OPEN_AT과 같아야 한다 */
+export const OPEN_AT = Date.UTC(2026, 11, 31, 15, 0, 0);
+
+export function isNewYear(at: number = clockNow()): boolean {
+  return at >= OPEN_AT;
+}
+
+/** 1월 1일 0시까지 남은 시간을 초 단위로: "D-16 · 08:28:43", 마지막 날은 "08:28:43". 지났으면 "" */
+export function countdown(at: number = clockNow()): string {
+  const left = Math.ceil((OPEN_AT - at) / 1000);
+  if (left <= 0) return "";
+  const days = Math.floor(left / 86_400);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const time = `${pad(Math.floor((left % 86_400) / 3_600))}:${pad(Math.floor((left % 3_600) / 60))}:${pad(left % 60)}`;
+  return days > 0 ? `D-${days} · ${time}` : time;
+}
+
+/** 친구에게 보내는 공유 문구. 열리기 전이면 언제 열리는지와 남은 시간을 붙여 지금 보낼 이유를 준다 */
+export function shareText(h: Hill, at: number = clockNow()): string {
+  const ask = `${h.nickname}님의 소원 "${h.wish}"에 응원 편지를 보내 주세요!`;
+  if (h.sunriseSeenAt || isNewYear(at)) return ask;
+  return `${ask} 편지는 1월 1일 0시에 한꺼번에 열려요 (${untilOpen(at)})`;
+}
+
+/** 1월 1일 0시까지 남은 시간을 짧은 말로: "D-16", "11시간 뒤", "곧" */
+export function untilOpen(at: number = clockNow()): string {
+  const left = OPEN_AT - at;
+  if (left <= 0) return "";
+  const hours = Math.ceil(left / 3_600_000);
+  if (hours <= 1) return "곧";
+  if (hours < 24) return `${hours}시간 뒤`;
+  return `D-${Math.ceil(left / 86_400_000)}`;
+}
 
 export interface Cheer {
   id: string;
@@ -34,26 +72,55 @@ export interface Hill {
   createdAt: number;
   /** 주인이 "해돋이 보러 가기"를 눌러 해돋이를 본 시각. 이후 응원은 바로 열린다 */
   sunriseSeenAt?: number;
+  /**
+   * 받은 응원. 서버(Firebase)는 읽기를 아끼려고 최근 것(RECENT_CHEERS통)과 내가 단 응원만 담아 준다.
+   * 전체가 필요하면 HillStore.getAll로 불러온다. 개수는 letterCount로 센다
+   */
   cheers: Cheer[];
+  /** 숨기지 않은 응원 전체 개수 (서버가 세어 둔 값). 없으면 cheers로 센다 */
+  cheerTotal?: number;
   hidden?: boolean;
+  /** 모두의 소원에 올라갔는지 (흉내 서버만 쓴다. Firebase는 sky 문서가 있는지로 안다) */
+  published?: boolean;
 }
+
+/** 서버에서 한 번에 받아 오는 최근 응원 수 (빨랫줄에 거는 수와 같다) */
+export const RECENT_CHEERS = 28;
 
 export function visibleCheers(h: Hill): Cheer[] {
   return h.cheers.filter((c) => !c.hidden);
 }
 
-/** 하늘이 밝아진 정도 0~1 (응원 수 / 목표) */
+/** 받은 편지 수 (숨긴 것 빼고). cheers에 다 들어 있지 않아도 전체 개수를 센다 */
+export function letterCount(h: Hill): number {
+  return Math.max(h.cheerTotal ?? 0, visibleCheers(h).length);
+}
+
+/** 목표가 있는 예전 우체통인지 */
+export function hasGoal(h: Hill): boolean {
+  return h.goal > 0;
+}
+
+/** 진행 막대 0~1. 예전 우체통은 응원 수 / 목표, 새 우체통은 편지가 올 때마다 조금씩(20통이면 가득) */
 export function progress(h: Hill): number {
-  return Math.min(1, visibleCheers(h).length / h.goal);
+  const n = letterCount(h);
+  return Math.min(1, n / (hasGoal(h) ? h.goal : 20));
 }
 
+/** 예전 우체통: 목표만큼 모였는지 (새 우체통은 목표가 없어 늘 false) */
 export function goalReached(h: Hill): boolean {
-  return visibleCheers(h).length >= h.goal;
+  return hasGoal(h) && letterCount(h) >= h.goal;
 }
 
-/** 목표에 닿았지만 아직 해돋이를 안 봤으면 "해돋이 보러 가기" 버튼을 보여 준다 */
-export function canSeeSunrise(h: Hill): boolean {
-  return goalReached(h) && !h.sunriseSeenAt;
+/**
+ * "해돋이 보러 가기" 버튼을 보여 줄지.
+ *  - 1월 1일 0시가 지났으면: 그전에 만든 우체통은 바로, 그 뒤에 만든 우체통은 첫 편지가 오면
+ *  - 예전 우체통은 목표만큼 모이면 (그날을 기다리지 않는다)
+ */
+export function canSeeSunrise(h: Hill, at: number = clockNow()): boolean {
+  if (h.sunriseSeenAt) return false;
+  if (goalReached(h)) return true;
+  return isNewYear(at) && (h.createdAt < OPEN_AT || letterCount(h) > 0);
 }
 
 /** 주인이 메시지를 읽을 수 있는지: 해돋이를 본 뒤에는 전부 열린다 */
@@ -79,8 +146,12 @@ export interface HillStore {
   claim(hillId: string, myKey: string): Promise<Hill | null>;
   /** 열쇠가 없는 내 언덕(열쇠 기능 전에 만든 것)에 열쇠를 만들어 둔다. 실패해도 조용히 넘어간다 */
   ensureKey(hillId: string): Promise<void>;
-  /** 모두의 소원: 해돋이를 본 언덕 (최근 순) */
+  /** 모두의 소원: 올라간 소원 (최근 순). 새 우체통은 만들자마자 올라간다 */
   listSky(): Promise<Hill[]>;
+  /** 예전에 만들어 아직 모두의 소원에 없는 내 소원을 올린다. 이미 있으면 조용히 넘어간다 */
+  publish(hillId: string): Promise<void>;
+  /** 응원을 빠짐없이 담은 언덕 ("보낸 사람 보기", 받은 편지 목록을 열 때만) */
+  getAll(hillId: string): Promise<Hill>;
   report(hillId: string): Promise<void>;
   /** 주인이 받은 응원을 신고하면 숨긴다 */
   hideCheer(hillId: string, cheerId: string): Promise<Hill>;
@@ -97,7 +168,7 @@ const SAME_KEY = "same";
 const LOCAL_KEYS = "localServerKeys";
 
 export class LocalHillStore implements HillStore {
-  constructor(private now: () => number = Date.now) {}
+  constructor(private now: () => number = clockNow) {}
 
   private async readAll(): Promise<Record<string, Hill>> {
     try {
@@ -115,7 +186,7 @@ export class LocalHillStore implements HillStore {
   private async update(id: string, fn: (h: Hill) => void): Promise<Hill> {
     const all = await this.readAll();
     const h = all[id];
-    if (!h) throw new Error("언덕을 찾을 수 없어요");
+    if (!h) throw new Error("우체통을 찾을 수 없어요");
     fn(h);
     await this.writeAll(all);
     return h;
@@ -126,9 +197,15 @@ export class LocalHillStore implements HillStore {
     return h && !h.hidden ? h : null;
   }
 
+  async getAll(id: string): Promise<Hill> {
+    const h = await this.get(id);
+    if (!h) throw new Error("우체통을 찾을 수 없어요");
+    return h;
+  }
+
   async create(input: Omit<Hill, "id" | "createdAt" | "cheers">): Promise<Hill> {
     const all = await this.readAll();
-    const hill: Hill = { ...input, id: randomId(8), createdAt: this.now(), cheers: [] };
+    const hill: Hill = { ...input, id: randomId(8), createdAt: this.now(), cheers: [], published: true };
     all[hill.id] = hill;
     await this.writeAll(all);
     await this.ensureKey(hill.id);
@@ -157,7 +234,7 @@ export class LocalHillStore implements HillStore {
     const server = (await this.serverKeys())[hillId];
     if (!server || !(await secretsOf(hillId)).includes(server)) return null;
     const hill = await this.update(hillId, (h) => {
-      if (hasCheered(h, myKey)) throw new Error("내가 응원한 언덕이에요");
+      if (hasCheered(h, myKey)) throw new Error("이미 응원 편지를 보낸 우체통이에요");
       h.ownerKey = myKey;
     }).catch(() => null);
     if (hill) await keepOnly(hillId, server);
@@ -166,8 +243,8 @@ export class LocalHillStore implements HillStore {
 
   addCheer(hillId: string, cheer: Omit<Cheer, "id" | "createdAt">): Promise<Hill> {
     return this.update(hillId, (h) => {
-      if (h.ownerKey === cheer.fromKey) throw new Error("내 언덕에는 응원을 달 수 없어요");
-      if (hasCheered(h, cheer.fromKey)) throw new Error("이미 응원을 달았어요");
+      if (h.ownerKey === cheer.fromKey) throw new Error("내 우체통에는 편지를 보낼 수 없어요");
+      if (hasCheered(h, cheer.fromKey)) throw new Error("이미 응원 편지를 보냈어요");
       h.cheers.push({ ...cheer, id: randomId(8), createdAt: this.now() });
     });
   }
@@ -189,8 +266,14 @@ export class LocalHillStore implements HillStore {
 
   async listSky(): Promise<Hill[]> {
     return Object.values(await this.readAll())
-      .filter((h) => h.sunriseSeenAt && !h.hidden)
-      .sort((a, b) => (b.sunriseSeenAt ?? 0) - (a.sunriseSeenAt ?? 0));
+      .filter((h) => (h.published || h.sunriseSeenAt) && !h.hidden)
+      .sort((a, b) => b.createdAt - a.createdAt);
+  }
+
+  async publish(hillId: string): Promise<void> {
+    await this.update(hillId, (h) => {
+      h.published = true;
+    }).catch(() => {});
   }
 
   hideCheer(hillId: string, cheerId: string): Promise<Hill> {

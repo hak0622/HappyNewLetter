@@ -1,7 +1,6 @@
-import { CHARACTERS, type CharacterId } from "../data/characters";
+import { SELECTABLE, cardUrl, type CharacterId } from "../data/characters";
 import { checkNickname, checkWish, countChars, limitChars, NICKNAME_MAX, WISH_MAX } from "../services/filter";
-import { GOAL_OPTIONS, type Goal } from "../services/hills";
-import { $, charSprite, h } from "./dom";
+import { $, h } from "./dom";
 
 /**
  * HTML로 그리는 화면들.
@@ -103,7 +102,7 @@ export function inputField(opts: {
 }
 
 /* ---------------- 0. 처음 소개 ---------------- */
-/** 처음 온 사람에게 무슨 앱인지 한 장으로 보여 준다 */
+/** 처음 온 사람에게 무슨 앱인지 한 장으로 보여 준다. 그림(해돋이·캐릭터·우체통) 위에 제목과 카드를 얹는다 */
 export function showWelcome(onStart: () => void, onBrowse: () => void): void {
   const step = (n: string, title: string, desc: string) =>
     h("li", {}, h("span", { class: "step-no", textContent: n }), h("span", {}, h("b", { textContent: title }), h("span", { textContent: desc })));
@@ -112,28 +111,23 @@ export function showWelcome(onStart: () => void, onBrowse: () => void): void {
       "section",
       { class: "screen welcome" },
       h(
-        "div",
-        { class: "welcome-art", ariaHidden: "true" },
-        h(
-          "div",
-          { class: "welcome-lanterns" },
-          ...[0, 1, 2, 3, 4].map(() => h("img", { src: "./assets/cheer_lantern.webp", alt: "" })),
-        ),
-        h("div", { class: "welcome-chars" }, ...CHARACTERS.map((c) => charSprite(c.id, 64))),
+        "header",
+        { class: "welcome-head" },
+        h("p", { class: "brand", textContent: "해맞이 소원" }),
+        h("h2", { class: "title", innerHTML: "친구들의 응원 편지가<br />새해 첫 해에 도착해요" }),
       ),
+      h("div", { class: "welcome-art", ariaHidden: "true" }, h("img", { src: "./assets/lobby.webp", alt: "" })),
       h(
         "div",
-        { class: "panel welcome-card" },
-        h("p", { class: "brand", innerHTML: '해맞이 <span class="sun">소원</span>' }),
-        h("h2", { class: "title", innerHTML: "친구 응원이 모이면<br />내 언덕에 해가 떠요" }),
+        { class: "welcome-card" },
         h(
           "ol",
           { class: "welcome-steps" },
-          step("1", "새해 소원 빌기", "캐릭터를 고르고 소원을 적어요"),
-          step("2", "친구에게 응원 받기", "친구가 응원 메시지를 등불로 달아 줘요"),
-          step("3", "해돋이 보기", "응원이 모이면 해가 뜨고 메시지가 열려요"),
+          step("1", "내 우체통 만들기", "캐릭터를 고르고 새해 소원을 적어요"),
+          step("2", "응원 편지 받기", "링크를 보내면 친구가 편지를 써 줘요"),
+          step("3", "편지 열어 보기", "1월 1일 0시에 한꺼번에 열려요"),
         ),
-        h("div", { class: "actions" }, h("button", { class: "btn", textContent: "내 소원 빌러 가기", onclick: click(onStart) })),
+        h("div", { class: "actions" }, h("button", { class: "btn", textContent: "내 우체통 만들기", onclick: click(onStart) })),
         h("button", { class: "link-btn", textContent: "다른 사람들의 소원 먼저 볼래요", onclick: click(onBrowse) }),
       ),
     ),
@@ -142,14 +136,15 @@ export function showWelcome(onStart: () => void, onBrowse: () => void): void {
 
 /* ---------------- 1. 캐릭터 선택 ---------------- */
 export function showCharacterSelect(initial: CharacterId | null, onNext: (id: CharacterId) => void): void {
-  let selected: CharacterId | null = initial;
-  const next = h("button", { class: "btn", textContent: "선택", disabled: !selected });
+  // 예전에 고른 캐릭터가 이제 고를 수 없는 캐릭터(복복이)면 선택 없이 시작한다
+  let selected: CharacterId | null = SELECTABLE.some((c) => c.id === initial) ? initial : null;
+  const next = h("button", { class: "btn", textContent: "이 캐릭터로 할게요", disabled: !selected });
   next.onclick = click(() => selected && onNext(selected));
-  const buttons = CHARACTERS.map((c) => {
+  const buttons = SELECTABLE.map((c) => {
     const b = h(
       "button",
-      { class: "char", type: "button" },
-      h("span", { class: "char-box" }, charSprite(c.id, 84)),
+      { class: "pick", type: "button" },
+      h("span", { class: "pick-art" }, h("img", { src: cardUrl(c.id), alt: "" })),
       h("span", { class: "name", textContent: c.name }),
       h("span", { class: "desc", textContent: c.desc }),
       h("span", { class: "meaning", textContent: c.meaning }),
@@ -165,14 +160,14 @@ export function showCharacterSelect(initial: CharacterId | null, onNext: (id: Ch
   mountBase(
     h(
       "section",
-      { class: "screen backdrop" },
+      { class: "screen snow" },
       h(
         "div",
-        { class: "panel" },
-        h("p", { class: "brand", innerHTML: '해맞이 <span class="sun">소원</span>' }),
-        h("h2", { class: "title", textContent: "해돋이 캐릭터를 골라 보세요" }),
+        { class: "panel light" },
+        h("p", { class: "brand", textContent: "해맞이 소원" }),
+        h("h2", { class: "title", textContent: "우체통을 지킬 캐릭터를 골라 주세요" }),
         h("p", { class: "sub", textContent: "캐릭터마다 담고 있는 소원이 달라요" }),
-        h("div", { class: "chars" }, ...buttons),
+        h("div", { class: "picks" }, ...buttons),
         h("div", { class: "actions" }, next),
       ),
     ),
@@ -195,18 +190,18 @@ export function showNickname(initial: string, onNext: (nickname: string) => void
     value: initial,
     max: NICKNAME_MAX,
     placeholder: "닉네임",
-    enterKeyHint: "next",
-    onEnter: click(submit),
+    enterKeyHint: "done",
+    onEnter: click(() => void submit()),
   });
   mountBase(
     h(
       "section",
-      { class: "screen backdrop" },
+      { class: "screen snow" },
       h(
         "div",
-        { class: "panel" },
+        { class: "panel light" },
         h("h2", { class: "title", textContent: "닉네임을 알려 주세요" }),
-        h("p", { class: "sub", textContent: "친구들이 응원할 때 보이는 이름이에요" }),
+        h("p", { class: "sub", textContent: "친구가 편지를 쓸 때 보이는 이름이에요" }),
         f.wrap,
         f.error,
         h(
@@ -221,16 +216,28 @@ export function showNickname(initial: string, onNext: (nickname: string) => void
 }
 
 /* ---------------- 3. 소원 입력 ---------------- */
-export function showWishInput(opts: { initial: string; onNext: (wish: string) => void }): void {
-  const submit = () => {
+export function showWishInput(opts: { initial: string; onNext: (wish: string) => Promise<void> }): void {
+  // 서버 답을 기다리는 동안 버튼을 잠가서 두 번 눌러도 우체통이 하나만 생기게 한다
+  const submit = async () => {
+    if (make.disabled) return;
     const r = checkWish(f.input.value);
     if (!r.ok) {
       f.error.textContent = r.reason;
       return;
     }
     f.input.blur();
-    opts.onNext(f.input.value.trim());
+    f.error.textContent = "";
+    make.disabled = true;
+    make.textContent = "만드는 중…";
+    try {
+      await opts.onNext(f.input.value.trim());
+    } catch {
+      f.error.textContent = "우체통을 만들지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요";
+      make.disabled = false;
+      make.textContent = "내 우체통 만들기";
+    }
   };
+  const make = h("button", { class: "btn", textContent: "내 우체통 만들기", onclick: click(() => void submit()) });
   const f = inputField({
     value: opts.initial,
     max: WISH_MAX,
@@ -241,86 +248,26 @@ export function showWishInput(opts: { initial: string; onNext: (wish: string) =>
   mountBase(
     h(
       "section",
-      { class: "screen backdrop" },
+      { class: "screen snow" },
       h(
         "div",
-        { class: "panel" },
+        { class: "panel light" },
         h("h2", { class: "title", textContent: "올해 꼭 이루고 싶은 소원은?" }),
-        h("p", { class: "sub", textContent: "친구들이 내 소원에 응원 등불을 달아 줘요" }),
+        h("p", { class: "sub", textContent: "친구들이 써 준 응원 편지는 1월 1일 0시에 한꺼번에 열려요" }),
         f.wrap,
         f.error,
-        h("p", { class: "notice", textContent: "내 소원과 닉네임은 다른 사람에게도 보여요" }),
-        h(
-          "div",
-          { class: "actions" },
-          h("button", { class: "btn", textContent: "다음", onclick: click(submit) }),
-        ),
+        h("p", { class: "notice", textContent: "내 소원과 닉네임은 모두의 소원에 바로 올라가요" }),
+        h("div", { class: "actions" }, make),
       ),
     ),
   );
   if (!opts.initial) setTimeout(() => f.input.focus(), 50);
 }
 
-/* ---------------- 4. 응원 목표 ---------------- */
-const GOAL_DESC: Record<Goal, string> = { 5: "금방 떠요", 10: "적당해요", 20: "도전해 볼까요" };
-
-export function showGoalSelect(initial: Goal, onDone: (goal: Goal) => Promise<void>): void {
-  let selected: Goal = initial;
-  const options = GOAL_OPTIONS.map((g) => {
-    const b = h(
-      "button",
-      { class: "goal", type: "button" },
-      h("b", { textContent: `${g}개` }),
-      h("span", { textContent: GOAL_DESC[g] }),
-    );
-    b.setAttribute("aria-pressed", String(g === selected));
-    b.onclick = click(() => {
-      selected = g;
-      options.forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-    });
-    return b;
-  });
-  const error = h("p", { class: "error", role: "alert" });
-  const make = h("button", { class: "btn", textContent: "언덕 만들기" });
-  // 서버 답을 기다리는 동안 버튼을 잠가서 두 번 눌러도 언덕이 하나만 생기게 한다
-  make.onclick = click(async () => {
-    if (make.disabled) return;
-    make.disabled = true;
-    make.textContent = "만드는 중…";
-    error.textContent = "";
-    try {
-      await onDone(selected);
-    } catch {
-      error.textContent = "언덕을 만들지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요";
-      make.disabled = false;
-      make.textContent = "언덕 만들기";
-    }
-  });
-  mountBase(
-    h(
-      "section",
-      { class: "screen backdrop" },
-      h(
-        "div",
-        { class: "panel" },
-        h("h2", { class: "title", textContent: "응원 몇 개가 모이면 해가 뜰까요?" }),
-        h("p", { class: "sub", textContent: "목표만큼 응원이 모이면 알려 드리고, 해돋이를 보러 갈 수 있어요" }),
-        h("div", { class: "goals" }, ...options),
-        h(
-          "div",
-          { class: "actions" },
-          make,
-        ),
-        error,
-      ),
-    ),
-  );
-}
-
 /* ---------------- 언덕을 찾을 수 없을 때 ---------------- */
 export function showNotFound(
   onMake: () => void,
-  text: { title: string; body: string; button: string } = { title: "언덕을 찾을 수 없어요", body: "링크가 잘못됐거나 사라진 언덕이에요", button: "나도 언덕 만들기" },
+  text: { title: string; body: string; button: string } = { title: "우체통을 찾을 수 없어요", body: "링크가 잘못됐거나 사라진 우체통이에요", button: "나도 우체통 만들기" },
 ): void {
   mountBase(
     h(
@@ -386,8 +333,9 @@ export async function withLoading<T>(text: string, task: () => Promise<T>): Prom
     loadingEl = h(
       "div",
       { class: "loading-cover", role: "status" },
-      h("div", { class: "loading-lantern" }),
-      h("div", {}, h("span", { textContent: text }), h("span", { class: "loading-dots" })),
+      h("div", { class: "loading-post" }),
+      h("div", { class: "loading-shadow" }),
+      h("div", { class: "loading-label" }, h("span", { textContent: text }), h("span", { class: "loading-dots" })),
     );
     document.body.append(loadingEl);
   }

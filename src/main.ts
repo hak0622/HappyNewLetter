@@ -2,7 +2,7 @@ import "./style.css";
 import { isCharacterId, type CharacterId } from "./data/characters";
 import { devFlag, launchParams, platform, shouldShowSafeAreaDebug, type Insets } from "./platform";
 import { hasSecret } from "./services/ownerKeys";
-import { hasCheered, type Goal, type Hill } from "./services/hills";
+import { NEW_YEAR, hasCheered, hasGoal, shareText, type Hill } from "./services/hills";
 import { hills, initStore, usingFirebase } from "./services/store";
 import { loadPrefs, prefs, updatePrefs } from "./services/prefs";
 import { $, h, toast } from "./ui/dom";
@@ -15,7 +15,6 @@ import {
   isLoading,
   withLoading,
   showCharacterSelect,
-  showGoalSelect,
   showNickname,
   showNotFound,
   showWelcome,
@@ -34,7 +33,7 @@ if (__DEBUG_BUILD__) {
   void import("@apps-in-toss/debugger-client").then((m) => m.startDebugConsole({ relayPublicKeys: __AIT_RELAY_KEYS__ }));
 }
 
-type Stage = "welcome" | "character" | "nickname" | "wish" | "goal" | "hill" | "friend" | "sky" | "notfound";
+type Stage = "welcome" | "character" | "nickname" | "wish" | "hill" | "friend" | "sky" | "notfound";
 
 const params = launchParams;
 /** 개발용 기능(가짜 응원 등). 출시 빌드에서는 늘 꺼져 있다 */
@@ -47,7 +46,6 @@ let character: CharacterId | null = null;
 let draftWish = "";
 /** 내 언덕에서 "새 소원 빌기"로 들어온 중인지 (캐릭터 화면에서 뒤로가기하면 언덕으로 돌아간다) */
 let renewing = false;
-let draftGoal: Goal = 5;
 /** 지금 보고 있는 언덕 (내 것 또는 친구 것) */
 let current: Hill | null = null;
 let view: HillView | null = null;
@@ -91,7 +89,7 @@ function goWelcome(): void {
   );
 }
 
-/* ---------- 언덕 만들기: 캐릭터 → 닉네임 → 소원 → 응원 목표 ---------- */
+/* ---------- 언덕 만들기: 캐릭터 → 닉네임 → 소원 (목표 없이 바로 만든다) ---------- */
 function goCharacter(): void {
   stage = "character";
   stopWatch();
@@ -120,30 +118,21 @@ function goWish(): void {
   view = null;
   showWishInput({
     initial: draftWish,
-    onNext: (wish) => {
+    onNext: async (wish) => {
       draftWish = wish;
-      goGoal();
-    },
-  });
-}
-
-function goGoal(): void {
-  stage = "goal";
-  showGoalSelect(
-    draftGoal,
-    async (goal) => {
-      draftGoal = goal;
       const ch = character;
       if (!ch) return goCharacter();
       // 만드는 동안은 로딩 화면을 덮어 토스 뒤로가기로 화면을 떠나지 않게 한다 (onBack이 로딩 중에는 무시)
-      const hill = await withLoading("언덕을 만들고 있어요", () => hills.create({ ownerKey: myKey, nickname, character: ch, wish: draftWish, goal }));
-      platform.track("hill_create", { character: ch, goal, renew: renewing });
+      const hill = await withLoading("우체통을 만들고 있어요", () =>
+        hills.create({ ownerKey: myKey, nickname, character: ch, wish, goal: NEW_YEAR }),
+      );
+      platform.track("hill_create", { character: ch, renew: renewing });
       await updatePrefs({ myHillId: hill.id });
       draftWish = "";
       openHill(hill, "owner");
-      toast("내 언덕이 생겼어요! 친구들에게 응원을 부탁해 보세요", 3000);
+      toast("내 우체통이 생겼어요! 친구들에게 응원 편지를 부탁해 보세요", 3000);
     },
-  );
+  });
 }
 
 /* ---------- 언덕 ---------- */
@@ -190,6 +179,7 @@ function openHill(hill: Hill, mode: "owner" | "friend", back?: () => void): void
       },
       sunriseSeen: async () => (current = await hills.markSunriseSeen(hill.id)),
       hideCheer: async (c) => (current = await hills.hideCheer(hill.id, c.id)),
+      loadAll: () => hills.getAll(hill.id),
       sameCount: () => sameCount(hill.id),
       // 가짜 응원은 흉내 서버에서만 (Firebase에서는 ?visit 탭으로 친구처럼 달아 본다)
       fakeCheer: DEV && !usingFirebase ? () => addFakeCheer(hill.id) : undefined,
@@ -212,7 +202,8 @@ async function shareHill(hill: Hill): Promise<void> {
   const r = url
     ? await platform.share({
         title: "해맞이 소원",
-        text: `${hill.nickname}님의 소원 "${hill.wish}"에 응원 등불을 달아 주세요!`,
+        // 응원이 오가며 바뀐 최신 상태(해돋이를 봤는지)로 문구를 만든다
+        text: shareText(current?.id === hill.id ? current : hill),
         url,
       })
     : "failed";
@@ -295,7 +286,7 @@ async function goSky(back: () => void): Promise<void> {
     visit: async (hl) => {
       // 모두의 소원 목록은 몇 분 전 것일 수 있다 → 방금 단 응원까지 보이게 새로 읽는다.
       // 3초 넘게 걸리면 목록의 값으로 먼저 열고, 바뀐 것은 언덕 화면의 실시간 구독이 채운다
-      const fresh = await withLoading("언덕으로 가는 중", () =>
+      const fresh = await withLoading("우체통으로 가는 중", () =>
         Promise.race([hills.get(hl.id).catch(() => null), wait(3000).then(() => null)]),
       ).then((v) => v ?? hl);
       // 언덕에서 돌아오면 원래 모두의 소원 (그 화면의 돌아갈 곳도 그대로)
@@ -355,7 +346,7 @@ async function goSky(back: () => void): Promise<void> {
 async function asMine(hill: Hill): Promise<Hill> {
   if (hill.ownerKey === myKey || !(await hasSecret(hill.id))) return hill;
   try {
-    return (await withLoading("내 언덕을 다시 불러오고 있어요", () => hills.claim(hill.id, myKey))) ?? hill;
+    return (await withLoading("내 우체통을 다시 불러오고 있어요", () => hills.claim(hill.id, myKey))) ?? hill;
   } catch (e) {
     console.error(e);
     return hill;
@@ -365,21 +356,31 @@ async function asMine(hill: Hill): Promise<Hill> {
 async function goHome(): Promise<void> {
   renewing = false;
   const mineId = prefs().myHillId;
-  const mine = mineId ? await withLoading("내 언덕으로 가는 중", () => hills.get(mineId)) : null;
+  const mine = mineId ? await withLoading("내 우체통으로 가는 중", () => hills.get(mineId)) : null;
   const own = mine ? await asMine(mine) : null;
   if (own && own.ownerKey === myKey) {
     void hills.ensureKey(own.id); // 열쇠 기능 전에 만든 언덕이면 지금 열쇠를 만들어 둔다
+    void publishOld(own);
     openHill(own, "owner");
   }
   else if (!prefs().welcomed) goWelcome();
   else goCharacter();
 }
 
+/** 예전(목표가 있던 때)에 만들어 아직 모두의 소원에 없는 내 소원을 한 번 올린다 */
+async function publishOld(hill: Hill): Promise<void> {
+  if (!hasGoal(hill) || hill.sunriseSeenAt) return;
+  const key = `published:${hill.id}`;
+  if (await platform.storage.get(key)) return;
+  await hills.publish(hill.id);
+  await platform.storage.set(key, "1");
+}
+
 /** 화면을 쓰는 중에 내 언덕으로 갈 때: 불러오지 못하면 지금 화면에 머물고 알려 준다 */
 function goHomeSafe(): Promise<void> {
   return goHome().catch((e: unknown) => {
     console.error(e);
-    toast("내 언덕을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요", 3000);
+    toast("내 우체통을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요", 3000);
   });
 }
 
@@ -426,9 +427,6 @@ function onBack(): void {
       // 처음 만들 때도, 새 소원 빌기 때도 닉네임으로
       goNickname();
       break;
-    case "goal":
-      goWish();
-      break;
     case "sky":
       skyBack();
       break;
@@ -448,7 +446,7 @@ window.addEventListener("platform:close-unsupported", () => toast("브라우저�
 /* ---------- 시작 ---------- */
 void (async () => {
   void platform.setPortrait();
-  if (params.has("hill")) setBootText("친구의 해돋이 언덕을 불러오고 있어요");
+  if (params.has("hill")) setBootText("친구의 우체통을 불러오고 있어요");
   try {
     const t0 = performance.now();
     // 기기 설정 읽기와 서버 로그인은 서로 기다릴 필요가 없어 함께 시작한다
