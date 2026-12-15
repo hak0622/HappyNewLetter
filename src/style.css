@@ -1993,6 +1993,12 @@ button {
   font-weight: 400;
 }
 
+/* 내 소원은 아래 가운데에 "내 소원" 표시가 있어서, 하트 수는 오른쪽 위로 옮긴다 */
+.wall-letter.mine .wall-badge {
+  top: -8px;
+  bottom: auto;
+}
+
 @keyframes wall-sway {
   0%,
   100% {
