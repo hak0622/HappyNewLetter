@@ -13,7 +13,7 @@ vi.mock("../src/platform", () => ({
   },
 }));
 
-const { LocalHillStore, canSeeSunrise, goalReached, isOpened, progress, hasCheered, NEW_YEAR, OPEN_AT, untilOpen, countdown, shareText } = await import("../src/services/hills");
+const { LocalHillStore, canSeeSunrise, isOpened, letterCount, hasCheered, NEW_YEAR, OPEN_AT, untilOpen, countdown, shareText } = await import("../src/services/hills");
 const BEFORE = Date.UTC(2026, 11, 15);
 const { buildSkyItems } = await import("../src/services/skyItems");
 const { checkCheer } = await import("../src/services/filter");
@@ -28,15 +28,11 @@ describe("내 해돋이 언덕", () => {
     store = new LocalHillStore(() => t++);
   });
 
-  it("예전 우체통: 목표에 닿으면 해돋이 버튼이 생긴다", async () => {
+  it("예전 목표 우체통도 목표를 채웠다고 미리 열리지 않고, 1월 1일 0시에 열린다", async () => {
     let hill = await store.create(base);
-    expect(progress(hill)).toBe(0);
-    for (let i = 0; i < 4; i++) hill = await store.addCheer(hill.id, { fromKey: `f${i}`, nickname: `친구${i}`, message: "화이팅" });
-    expect(progress(hill)).toBeCloseTo(0.8);
+    for (let i = 0; i < 6; i++) hill = await store.addCheer(hill.id, { fromKey: `f${i}`, nickname: `친구${i}`, message: "화이팅" });
     expect(canSeeSunrise(hill, BEFORE)).toBe(false);
-    hill = await store.addCheer(hill.id, { fromKey: "f4", nickname: "친구4", message: "화이팅" });
-    expect(goalReached(hill)).toBe(true);
-    expect(canSeeSunrise(hill, BEFORE)).toBe(true);
+    expect(canSeeSunrise(hill, OPEN_AT)).toBe(true);
     expect(isOpened(hill)).toBe(false);
   });
 
@@ -44,7 +40,6 @@ describe("내 해돋이 언덕", () => {
     let hill = await store.create({ ...base, goal: NEW_YEAR });
     for (let i = 0; i < 40; i++) hill = await store.addCheer(hill.id, { fromKey: `f${i}`, nickname: `친구${i}`, message: "화이팅" });
     expect(hill.cheers).toHaveLength(40);
-    expect(goalReached(hill)).toBe(false);
     expect(canSeeSunrise(hill, BEFORE)).toBe(false);
     expect(canSeeSunrise(hill, OPEN_AT)).toBe(true);
   });
@@ -92,7 +87,7 @@ describe("내 해돋이 언덕", () => {
     let hill = await store.create(base);
     hill = await store.addCheer(hill.id, { fromKey: "f1", nickname: "친구", message: "화이팅" });
     hill = await store.hideCheer(hill.id, hill.cheers[0].id);
-    expect(progress(hill)).toBe(0);
+    expect(letterCount(hill)).toBe(0);
     await store.report(hill.id);
     expect(await store.get(hill.id)).toBeNull();
   });

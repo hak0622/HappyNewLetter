@@ -3,13 +3,10 @@ import { checkCheer, checkNickname, CHEER_MAX, NICKNAME_MAX } from "../services/
 import {
   canSeeSunrise,
   countdown,
-  goalReached,
   hasCheered,
-  hasGoal,
   isNewYear,
   letterCount,
   isOpened,
-  progress,
   RECENT_CHEERS,
   visibleCheers,
   type Cheer,
@@ -72,7 +69,6 @@ const MILESTONES = [5, 10, 30, 50, 100, 200, 300, 500];
 function whenOpens(hill: Hill): string {
   if (hill.sunriseSeenAt) return "편지는 바로 전해져요";
   if (isNewYear()) return "편지는 비밀로 간직했다가, 우체통 주인이 해돋이를 보면 열려요";
-  if (hasGoal(hill)) return `편지는 비밀로 간직했다가, 1월 1일 0시나 ${hill.goal}통이 모이면 열려요`;
   return "편지는 비밀로 간직했다가, 1월 1일 0시에 한꺼번에 열려요";
 }
 
@@ -116,7 +112,6 @@ export function showHill(
   const stage = h("div", { class: "hill-stage" }, h("div", { class: "who" }, sign, figure), mailbox);
 
   const count = h("b");
-  const bar = h("i");
   const subline = h("span", { class: "subline" });
   // 새해까지 남은 시간 (1초마다 줄어든다)
   const timerText = h("b");
@@ -131,7 +126,7 @@ export function showHill(
       h("span", { class: "owner-name" }),
       timer,
     ),
-    h("div", { class: "progress" }, h("div", { class: "bar" }, bar), h("div", { class: "count" }, "응원 편지 ", count)),
+    h("div", { class: "progress" }, h("div", { class: "count" }, "응원 편지 ", count)),
     subline,
     wishLine,
   );
@@ -146,14 +141,10 @@ export function showHill(
     const ch = getCharacter(hill.character);
     (top.querySelector(".owner-name") as HTMLElement).textContent = owner ? "내 해돋이 우체통" : `${hill.nickname}님의 해돋이 우체통`;
     const opened = !!hill.sunriseSeenAt;
-    const goalMode = hasGoal(hill) && !opened && !isNewYear();
-    count.textContent = goalMode ? `${Math.min(n, hill.goal)} / ${hill.goal}` : `${n}통`;
-    bar.style.width = `${progress(hill) * 100}%`;
-    top.classList.toggle("no-goal", !goalMode);
+    count.textContent = `${n}통`;
     if (opened) subline.textContent = owner ? "해가 떴어요! 새로 오는 편지는 바로 열려요" : "해가 뜬 우체통이에요. 편지는 바로 전해져요";
-    else if (canSeeSunrise(hill)) subline.textContent = owner ? (goalReached(hill) && !isNewYear() ? "편지가 다 모였어요! 해돋이를 보러 가요" : "새해가 밝았어요! 해돋이를 보러 가요") : "새해가 밝았어요! 곧 편지가 열려요";
+    else if (canSeeSunrise(hill)) subline.textContent = owner ? "새해가 밝았어요! 해돋이를 보러 가요" : "새해가 밝았어요! 곧 편지가 열려요";
     else if (isNewYear()) subline.textContent = owner ? "첫 편지가 오면 해가 떠요" : "첫 편지를 보내 주면 해가 떠요";
-    else if (goalMode) subline.textContent = `${hill.goal - n}통 더 모이거나 1월 1일 0시가 되면 열려요`;
     else subline.textContent = "1월 1일 0시에 한꺼번에 열려요";
     tickTimer();
     sign.replaceChildren(h("span", { class: "sign-text", textContent: hill.wish }));
@@ -185,7 +176,7 @@ export function showHill(
 
   function slotCount(): number {
     const n = letterCount(hill);
-    return Math.min(MAX_ON_ROPE, Math.max(hasGoal(hill) ? hill.goal : 5, n));
+    return Math.min(MAX_ON_ROPE, Math.max(5, n));
   }
 
   /** 빨랫줄 배치: 5통까지 한 줄, 10통까지 두 줄, 그 이상은 세네 줄. 빈 자리는 점선 편지 */
@@ -360,7 +351,7 @@ export function showHill(
       "button",
       { class: "push-banner", type: "button" },
       h("b", { textContent: "해맞이 소원" }),
-      h("span", { textContent: goalReached(hill) && !isNewYear() ? `응원 편지 ${hill.goal}통이 모였어요! 해돋이를 보러 가 볼까요?` : "새해가 밝았어요! 해돋이를 보러 가서 편지를 열어 볼까요?" }),
+      h("span", { textContent: "새해가 밝았어요! 해돋이를 보러 가서 편지를 열어 볼까요?" }),
     );
     banner.onclick = () => {
       banner.remove();

@@ -748,22 +748,6 @@ button {
   color: var(--gold);
 }
 
-.progress .bar {
-  flex: 1;
-  height: 8px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.18);
-  overflow: hidden;
-}
-
-.progress .bar i {
-  display: block;
-  height: 100%;
-  border-radius: 4px;
-  background: linear-gradient(90deg, #ffb36b, #ff7a5b);
-  transition: width 0.8s ease;
-}
-
 .subline {
   display: block;
   margin-top: 6px;
@@ -1508,17 +1492,6 @@ button {
   gap: 14px;
 }
 
-.hill .progress .bar {
-  height: 10px;
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.45);
-}
-
-.hill .progress .bar i {
-  border-radius: 5px;
-  background: linear-gradient(90deg, #ffd36b, #ffbf47);
-}
-
 .hill .progress .count {
   font-size: 18px;
   font-weight: 800;
@@ -2184,10 +2157,7 @@ button {
 }
 
 /* ---------- 목표 없는 우체통: 막대 없이 편지 수만, 많으면 "+N" ---------- */
-.hill-top.no-goal .progress .bar {
-  display: none;
-}
-.hill-top.no-goal .progress .count {
+.hill .progress .count {
   font-size: 16px;
 }
 .letter.more {

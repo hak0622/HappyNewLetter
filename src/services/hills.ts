@@ -96,30 +96,20 @@ export function letterCount(h: Hill): number {
   return Math.max(h.cheerTotal ?? 0, visibleCheers(h).length);
 }
 
-/** 목표가 있는 예전 우체통인지 */
+/**
+ * 예전 버전에서 목표(5·10·20통)를 정해 만든 우체통인지.
+ * 지금은 목표를 쓰지 않고 모두 1월 1일 0시에 열린다 (2026-12-15 통일). 모두의 소원에 아직 안 올라간 예전 소원을 찾을 때만 쓴다
+ */
 export function hasGoal(h: Hill): boolean {
   return h.goal > 0;
 }
 
-/** 진행 막대 0~1. 예전 우체통은 응원 수 / 목표, 새 우체통은 편지가 올 때마다 조금씩(20통이면 가득) */
-export function progress(h: Hill): number {
-  const n = letterCount(h);
-  return Math.min(1, n / (hasGoal(h) ? h.goal : 20));
-}
-
-/** 예전 우체통: 목표만큼 모였는지 (새 우체통은 목표가 없어 늘 false) */
-export function goalReached(h: Hill): boolean {
-  return hasGoal(h) && letterCount(h) >= h.goal;
-}
-
 /**
- * "해돋이 보러 가기" 버튼을 보여 줄지.
- *  - 1월 1일 0시가 지났으면: 그전에 만든 우체통은 바로, 그 뒤에 만든 우체통은 첫 편지가 오면
- *  - 예전 우체통은 목표만큼 모이면 (그날을 기다리지 않는다)
+ * "해돋이 보러 가기" 버튼을 보여 줄지. 목표와 상관없이 모든 우체통이 같다:
+ * 1월 1일 0시가 지났으면, 그전에 만든 우체통은 바로, 그 뒤에 만든 우체통은 첫 편지가 오면
  */
 export function canSeeSunrise(h: Hill, at: number = clockNow()): boolean {
   if (h.sunriseSeenAt) return false;
-  if (goalReached(h)) return true;
   return isNewYear(at) && (h.createdAt < OPEN_AT || letterCount(h) > 0);
 }
 
