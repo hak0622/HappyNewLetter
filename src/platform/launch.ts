@@ -32,7 +32,8 @@ function readLaunchParams(): URLSearchParams {
 }
 
 /**
- * 개발용 주소 값 (?visit, ?local, ?emu, ?dev, ?demo, ?safe, ?debug).
+ * 개발용 주소 값 (?visit, ?emu, ?prod, ?dev, ?safe, ?debug).
+ * 개발 서버는 기본으로 이 기기에만 저장한다. 실제 서버는 ?prod 일 때만 (src/services/store.ts)
  * 출시 빌드에서는 늘 false. 공유 링크에 붙여 넣어도 켜지지 않는다
  */
 export function devFlag(name: string): boolean {

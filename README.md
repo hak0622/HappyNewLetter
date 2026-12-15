@@ -33,11 +33,13 @@ npm run build    # 배포용 빌드 (dist/)
 ## Firebase (B단계)
 
 - 설정값은 `.env`(`VITE_FIREBASE_*`, 틀은 `.env.example`)에 넣는다. `.env`는 커밋하지 않는다.
-  값이 없거나 주소에 `?local`을 붙이면 이 기기에만 저장하는 흉내 서버로 돈다.
+  **개발 서버(`npm run dev`)는 기본으로 이 기기에만 저장하는 흉내 서버로 돈다.**
+  출시된 앱과 같은 서버라서 테스트 데이터가 섞이지 않게, 실제 서버는 주소에 `?prod`를 붙일 때만 쓴다.
+  (예전 `?local`은 이제 붙이지 않아도 같다.) 출시 빌드는 늘 실제 서버를 쓴다.
 - 사람 구분은 Firebase 익명 로그인 uid (화면에 로그인 창 없음).
 - 데이터 구조와 권한은 `firestore.rules` 맨 위 설명을 본다.
-- 보안 규칙 테스트: `npm run test:rules` (에뮬레이터, JDK 21 이상 필요.
-  이 맥에서는 `JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home`).
+- 보안 규칙 테스트: `npm run test:rules` (에뮬레이터. 지금 firebase-tools는 JDK 25 이상이 필요하다.
+  이 맥에는 아직 JDK 17·21만 있어서 `brew install openjdk@25` 뒤 `JAVA_HOME`을 그 경로로 준다).
 - 앱을 에뮬레이터에 붙여 보기: `npm run emulators` 켜고 `http://localhost:5173/?emu`.
   친구 흉내는 공유 링크(`&visit&emu`)를 새 탭에서 연다.
 - 규칙 배포: `npm run deploy:rules`
