@@ -94,15 +94,15 @@ describe("내 해돋이 언덕", () => {
 });
 
 describe("모두의 하늘", () => {
-  it("내 소원이 맨 앞에 오고 씨앗 소원으로 채운다", () => {
+  it("내 소원이 맨 앞에 오고, 미리 준비한 소원은 없다", () => {
     const now = Date.now();
     const mine = { ...base, id: "m", createdAt: now, cheers: [], sunriseSeenAt: now };
     const other = { ...base, ownerKey: "x", id: "o", createdAt: now, cheers: [], sunriseSeenAt: now };
     const toad = { ...base, ownerKey: "y", id: "t", character: "bokbok" as const, createdAt: now, cheers: [], sunriseSeenAt: now };
     const items = buildSkyItems([other, toad, mine], "owner", () => 0.5);
     expect(items[0]).toMatchObject({ id: "m", mine: true });
-    expect(items.some((i) => i.id === "o" && !i.seed)).toBe(true);
-    expect(items.filter((i) => i.seed)).toHaveLength(5);
+    expect(items.some((i) => i.id === "o")).toBe(true);
+    expect(items).toHaveLength(2);
     expect(items.some((i) => i.character === "bokbok")).toBe(false);
   });
 });

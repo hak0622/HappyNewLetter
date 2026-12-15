@@ -116,7 +116,7 @@ export function showSky(items: SkyItem[], actions: SkyActions): void {
       hint.onclick = click(openSearch);
       return h("div", { class: "wall-mine" }, hint, openBtn);
     }
-    const n = mine.hill ? letterCount(mine.hill) : 0;
+    const n = letterCount(mine.hill);
     const main = h(
       "button",
       { class: "wall-mine-main", type: "button" },
@@ -298,12 +298,6 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
       });
       return cheerBox.replaceChildren(pill);
     }
-    // 준비한 소원은 받을 주인이 없어서 응원 칸 대신 하트를 권한다
-    if (!hl) {
-      return cheerBox.replaceChildren(
-        h("p", { class: "seed-note", innerHTML: "미리 준비한 소원이라 응원을 받을 사람이 없어요. <br>오른쪽 위 ♡ 같은 소원으로 마음을 보태 주세요." }),
-      );
-    }
     if (actions.hasCheered(hl.id)) {
       const undo = h("button", { class: "link-btn cheer-undo", textContent: "응원 취소" });
       undo.onclick = click(async () => {
@@ -346,9 +340,9 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
 
   const ch = getCharacter(it.character);
   const meta: string[] = [`${ch.name} · ${ch.meaning}`];
-  if (it.hill && letterCount(it.hill) > 0) meta.push(`응원 편지 ${letterCount(it.hill)}통`);
+  if (letterCount(it.hill) > 0) meta.push(`응원 편지 ${letterCount(it.hill)}통`);
   const report =
-    it.hill && !it.mine
+    !it.mine
       ? h("button", {
           class: "link-btn",
           textContent: "신고하기",
@@ -356,15 +350,15 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
             const sure = await confirmDialog({ title: "이 소원을 신고할까요?", ok: "신고하기", cancel: "그대로 두기" });
             if (!sure) return;
             close();
-            await actions.report(it.hill!);
+            await actions.report(it.hill);
             toast("신고했어요. 이 소원은 더 이상 보이지 않아요");
           }),
         })
       : null;
 
   const visit =
-    it.hill && !it.mine
-      ? h("button", { class: "link-btn", textContent: "우체통 보러 가기", onclick: click(() => (close(), actions.visit(it.hill!))) })
+    !it.mine
+      ? h("button", { class: "link-btn", textContent: "우체통 보러 가기", onclick: click(() => (close(), actions.visit(it.hill))) })
       : null;
   const el = h(
     "section",

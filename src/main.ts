@@ -1,6 +1,6 @@
 import "./style.css";
 import { isCharacterId, type CharacterId } from "./data/characters";
-import { devFlag, launchParams, platform, shouldShowSafeAreaDebug, type Insets } from "./platform";
+import { launchParams, platform, shouldShowSafeAreaDebug, type Insets } from "./platform";
 import { hasSecret } from "./services/ownerKeys";
 import { NEW_YEAR, hasCheered, hasGoal, shareText, type Hill } from "./services/hills";
 import { hills, initStore, usingFirebase } from "./services/store";
@@ -20,7 +20,6 @@ import {
   showWelcome,
   showWishInput,
 } from "./ui/screens";
-import { demoSameCount } from "./services/sameWish";
 import { buildSkyItems } from "./services/skyItems";
 import { showSky } from "./ui/sky";
 import { randomId } from "./services/id";
@@ -257,9 +256,9 @@ async function rememberCheered(hillId: string): Promise<void> {
   if (!ids.includes(hillId)) await updatePrefs({ cheeredIds: [...ids, hillId].slice(-200) });
 }
 
-/** 같은 소원 개수 (+ ?demo 이면 화면 확인용 예시 개수) */
+/** 같은 소원 개수 */
 function sameCount(id: string): number {
-  return demoSameCount(id, devFlag("demo")) + (sameCounts[id] ?? 0);
+  return sameCounts[id] ?? 0;
 }
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

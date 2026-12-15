@@ -360,18 +360,6 @@ button {
   height: 32px;
 }
 
-.icon-btn {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  border: 1.5px solid rgba(255, 255, 255, 0.3);
-  background: rgba(16, 18, 52, 0.5);
-  font-size: 16px;
-  display: grid;
-  place-items: center;
-  flex: none;
-}
-
 .link-btn {
   border: none;
   background: none;
@@ -1051,18 +1039,6 @@ button {
   font-weight: 700;
   color: #b8f0c8;
   text-align: center;
-}
-
-.seed-note {
-  margin: 4px 0 0;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.06);
-  font-size: 13px;
-  line-height: 1.5;
-  color: rgba(255, 255, 255, 0.75);
-  text-align: center;
-  word-break: keep-all;
 }
 
 .cheer-undo {
@@ -2036,11 +2012,6 @@ button {
 
 .sky-detail.light .cheer-done {
   color: #2f9a5a;
-}
-
-.sky-detail.light .seed-note {
-  background: #f6f0ee;
-  color: #6b6382;
 }
 
 .sky-detail.light .cheer-pill {
