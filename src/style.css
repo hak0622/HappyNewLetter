@@ -1,3 +1,10 @@
+/* 귀여운 글씨체 주아(Jua, SIL OFL 1.1 — assets/fonts/Jua-OFL.txt). 자주 쓰는 한글 2350자만 담았고, 없는 글자는 아래 시스템 글씨체로 보인다 */
+@font-face {
+  font-family: "Jua";
+  src: url(/assets/fonts/jua.woff2) format("woff2");
+  font-display: swap;
+}
+
 :root {
   --sa-t: 0px;
   --sa-r: 0px;
@@ -8,10 +15,12 @@
   --gold: #ffd36b;
   --sun: #ff8a5b;
   font-family:
-    "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic",
+    "Jua", "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic",
     sans-serif;
   color: var(--ink);
   -webkit-tap-highlight-color: transparent;
+  /* 주아는 굵기가 하나뿐이라 억지 굵게(번짐)를 막는다 */
+  font-synthesis: none;
 }
 
 * {
@@ -24,7 +33,7 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #0c0e26;
+  background: #8f8ad6;
   overscroll-behavior: none;
   touch-action: manipulation;
   user-select: none;
@@ -71,73 +80,78 @@ button {
     linear-gradient(180deg, #11143a 0%, #1f2463 60%, #3a2f73 100%);
 }
 
-/* 처음 소개: 위쪽은 언덕 그림, 아래쪽은 설명 카드 */
+/* 처음 소개: 로비 그림(해돋이·캐릭터·우체통)을 화면 너비에 맞춰 깔고,
+   위쪽 하늘에 제목, 아래쪽 눈밭에 설명 카드를 얹는다.
+   그림이 화면보다 짧으면 위는 하늘색, 아래는 눈 색으로 이어 칠한다 */
 .screen.welcome {
   flex-direction: column;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 0;
-  background:
-    linear-gradient(180deg, rgba(7, 9, 32, 0.15) 0%, rgba(7, 9, 32, 0.1) 40%, rgba(7, 9, 32, 0.85) 100%),
-    url(/assets/bg_far_panorama.webp) 100% 0 / auto 100% no-repeat,
-    #0b0d2a;
-  image-rendering: pixelated;
+  overflow: hidden;
+  color: #2b2558;
+  background: linear-gradient(180deg, #8b8ccb 0%, #8b8ccb 50%, #dacfcc 50%, #dacfcc 100%);
 }
 
-.welcome-art {
-  flex: 1;
-  width: 100%;
-  min-height: 150px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.welcome-lanterns {
-  display: flex;
-  gap: 14px;
-  margin-top: 8px;
-  padding-top: 10px;
-  border-top: 2px solid rgba(190, 140, 90, 0.7);
-  border-radius: 50% 50% 0 0 / 14px 14px 0 0;
-}
-
-.welcome-lanterns img {
-  width: 30px;
-  filter: drop-shadow(0 0 12px rgba(255, 196, 110, 0.85));
-  transform-origin: 50% 0;
-  animation: boot-sway 2.6s ease-in-out infinite;
-}
-
-.welcome-lanterns img:nth-child(2n) {
-  animation-delay: -1.3s;
-}
-
-/* 캐릭터는 설명 카드 위에 서 있다 */
-.welcome-chars {
-  display: flex;
-  gap: 6px;
-  margin-bottom: -8px;
+.welcome-head {
   position: relative;
-  z-index: 1;
-}
-
-.panel.welcome-card {
-  text-align: left;
-}
-
-.welcome-card .brand,
-.welcome-card .title {
+  z-index: 2;
+  flex: none;
+  padding-top: 18px;
   text-align: center;
 }
 
-.welcome-card .title {
+.welcome-head .brand {
+  margin: 0 0 8px;
+  color: #ffffff;
+  opacity: 1;
+  text-shadow: 0 1px 6px rgba(60, 50, 120, 0.35);
+}
+
+.welcome-head .title {
+  margin: 0;
+  font-size: 24px;
   line-height: 1.35;
+  color: #ffffff;
+  text-shadow: 0 2px 10px rgba(60, 50, 120, 0.45);
+}
+
+/* 그림 칸: 남는 높이를 다 쓴다. 그림은 화면 끝까지 꽉 채우고(바깥 여백 상쇄),
+   캐릭터 발(그림 높이의 약 69%)이 칸 아래 끝, 곧 카드 바로 위에 오게 내린다 */
+.welcome-art {
+  position: relative;
+  z-index: 0;
+  flex: 1;
+  align-self: stretch;
+  min-height: 0;
+  margin: 0 calc(-16px - var(--sa-r)) 0 calc(-16px - var(--sa-l));
+}
+
+.welcome-art img {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: auto;
+  transform: translateY(27%);
+  pointer-events: none;
+}
+
+.welcome-card {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  width: 100%;
+  padding: 18px 18px 10px;
+  border-radius: 22px;
+  background: rgba(255, 252, 248, 0.9);
+  box-shadow: 0 8px 28px rgba(120, 90, 110, 0.18);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 }
 
 .welcome-steps {
   list-style: none;
-  margin: 16px 0 4px;
+  margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -162,7 +176,7 @@ button {
 
 .welcome-steps li > span:last-child > span {
   font-size: 13px;
-  opacity: 0.75;
+  color: #6b6382;
 }
 
 .step-no {
@@ -172,17 +186,24 @@ button {
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  background: rgba(255, 196, 110, 0.18);
-  border: 1.5px solid var(--gold);
-  color: var(--gold);
+  background: #ffe3e0;
+  border: 1.5px solid #e46a62;
+  color: #c9463f;
   font-size: 14px;
   font-weight: 800;
 }
 
+.welcome-card .btn {
+  background: #d9463f;
+  color: #ffffff;
+}
+
 .welcome-card .link-btn {
   display: block;
-  margin: 6px auto 0;
+  margin: 4px auto 0;
   min-height: 44px;
+  color: #5b5374;
+  opacity: 1;
 }
 
 .screen.dim {
@@ -211,11 +232,6 @@ button {
   font-weight: 800;
   letter-spacing: 1px;
   opacity: 0.85;
-}
-
-
-.sun {
-  color: var(--sun);
 }
 
 .title {
@@ -408,82 +424,160 @@ button {
   gap: 10px;
 }
 
-.char {
-  padding: 8px 4px 12px;
+/* ---------- 편지 컨셉 밝은 화면 (눈 덮인 언덕 + 해돋이 배경, 밝은 카드) ---------- */
+.screen.snow {
+  align-items: flex-end;
+  color: #2b2558;
+  background:
+    url(/assets/bg_snow.webp) 50% 100% / cover no-repeat,
+    linear-gradient(180deg, #8b8ccb 0%, #dacfcc 100%);
+}
+
+.panel.light {
+  background: rgba(255, 252, 248, 0.92);
+  border: none;
+  box-shadow: 0 8px 28px rgba(120, 90, 110, 0.18);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.panel.light .brand {
+  color: #c9463f;
+  opacity: 1;
+}
+
+.panel.light .sub {
+  color: #6b6382;
+  opacity: 1;
+}
+
+.panel.light .btn {
+  background: #d9463f;
+  color: #ffffff;
+}
+
+.panel.light .btn:disabled {
+  background: #e7dcdc;
+  color: #9a8f9f;
+  opacity: 1;
+}
+
+/* 캐릭터 세 마리를 한 줄로 */
+.picks {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.pick {
+  padding: 10px 4px 12px;
   border-radius: 16px;
-  border: 2px solid rgba(255, 255, 255, 0.15);
-  background: rgba(255, 255, 255, 0.05);
+  border: 2px solid #ece4e4;
+  background: #ffffff;
+  color: inherit;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 2px;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
 }
 
-.char[aria-pressed="true"] {
-  border-color: var(--gold);
-  background: rgba(255, 211, 107, 0.14);
+.pick[aria-pressed="true"] {
+  border-color: #e46a62;
+  background: #fff1ef;
 }
 
-.char-box {
-  height: 84px;
-  display: flex;
-  align-items: flex-end;
+.pick-art {
+  width: 100%;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: end center;
 }
 
-.char:not([aria-pressed="true"]) .char-sprite {
-  animation-play-state: paused;
+.pick-art img {
+  width: 92%;
+  height: auto;
+  transform-origin: 50% 100%;
 }
 
-.char .name {
+.pick[aria-pressed="true"] .pick-art img {
+  animation: pick-hop 1.1s ease-in-out infinite;
+}
+
+@keyframes pick-hop {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  40% {
+    transform: translateY(-6px) scale(1.03);
+  }
+}
+
+.pick .name {
+  margin-top: 4px;
   font-size: 16px;
   font-weight: 800;
 }
 
-.char .desc {
+.pick .desc {
   font-size: 12px;
-  opacity: 0.75;
+  color: #6b6382;
 }
 
-.char .meaning {
+.pick .meaning {
   margin-top: 2px;
   font-size: 12px;
-  color: var(--gold);
+  font-weight: 700;
+  color: #c9463f;
 }
 
-/* ---------- 응원 목표 ---------- */
-.goals {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+@media (prefers-reduced-motion: reduce) {
+  .pick[aria-pressed="true"] .pick-art img {
+    animation: none;
+  }
 }
 
-.goal {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 60px;
-  padding: 0 20px;
-  border-radius: 16px;
-  border: 2px solid rgba(255, 255, 255, 0.15);
-  background: rgba(255, 255, 255, 0.05);
+/* 밝은 화면에서 키보드가 올라오면 카드를 위로 붙인다 */
+.screen.snow.keyboard {
+  align-items: flex-start;
 }
 
-.goal b {
-  font-size: 20px;
+.panel.light .title {
+  color: #2b2558;
 }
 
-.goal span {
-  font-size: 14px;
-  opacity: 0.75;
+.panel.light .field input {
+  border-color: #e3d9da;
+  background: #ffffff;
+  color: #2b2558;
 }
 
-.goal[aria-pressed="true"] {
-  border-color: var(--gold);
-  background: rgba(255, 211, 107, 0.14);
+.panel.light .field input::placeholder {
+  color: #a69db0;
 }
 
-.goal[aria-pressed="true"] b {
-  color: var(--gold);
+.panel.light .field input:focus {
+  border-color: #e46a62;
+}
+
+.panel.light .field .count {
+  color: #9a8f9f;
+}
+
+.panel.light .field .count.full {
+  color: #c9463f;
+}
+
+.panel.light .error {
+  color: #c9463f;
+}
+
+.panel.light .notice {
+  color: #6b6382;
+  opacity: 1;
 }
 
 /* ---------- 언덕 ---------- */
@@ -504,30 +598,10 @@ button {
   height: 92%;
 }
 
-.pano {
-  position: absolute;
-  left: 0;
-  top: 0;
-  height: 100%;
-  background: url(/assets/bg_far_panorama.webp) no-repeat 0 0 / 100% 100%;
-  image-rendering: pixelated;
-  transition: transform 1.2s ease;
-  will-change: transform;
-}
-
-
 /* 걷기: 128 시트 둘째 줄(달리기 4칸) */
 .figure.walking .char-sprite {
   background-position-y: calc(var(--s) * -1);
   animation-duration: 0.45s;
-}
-
-.hill-night {
-  position: absolute;
-  inset: 0;
-  background: #070920;
-  pointer-events: none;
-  transition: opacity 1.2s ease;
 }
 
 .sun-glow {
@@ -552,8 +626,6 @@ button {
   animation: sun-up 3s ease-out forwards;
 }
 
-
-
 /* 등불 줄 */
 .strings {
   position: absolute;
@@ -573,44 +645,6 @@ button {
   stroke: #8a5a34;
   stroke-width: 2;
   opacity: 0.9;
-}
-
-.hook {
-  position: absolute;
-  width: 8px;
-  height: 8px;
-  margin: -2px 0 0 -4px;
-  border-radius: 50%;
-  border: 1.5px dashed rgba(255, 220, 170, 0.45);
-}
-
-.lantern {
-  position: absolute;
-  padding: 0;
-  border: none;
-  background: url(/assets/cheer_lantern.webp) no-repeat center / contain;
-  transform: translateX(-50%);
-  transform-origin: 50% 0;
-  pointer-events: auto;
-  filter: brightness(0.55) saturate(0.7);
-  animation: sway 3s ease-in-out infinite;
-  transition: filter 0.6s ease;
-}
-
-.lantern.lit {
-  filter: brightness(1.05) drop-shadow(0 0 10px rgba(255, 190, 90, 0.85));
-}
-
-.lantern.arrive {
-  animation:
-    hang 0.9s cubic-bezier(0.2, 0.9, 0.3, 1.2),
-    sway 3s ease-in-out 0.9s infinite;
-}
-
-.lantern.pop {
-  animation:
-    pop 0.5s ease,
-    sway 3s ease-in-out 0.5s infinite;
 }
 
 /* 소원 팻말 · 캐릭터 · 닉네임 */
@@ -671,18 +705,6 @@ button {
   line-height: 0;
   margin-bottom: -10px; /* 시트 칸 아래 빈 공간만큼 내려 발을 눈 위에 붙인다 */
   filter: drop-shadow(0 6px 4px rgba(40, 40, 90, 0.35));
-}
-
-/* 닉네임표는 발밑(돌담 위)에 */
-.name-tag {
-  position: absolute;
-  top: calc(100% + 6px);
-  padding: 4px 12px;
-  border-radius: 10px;
-  background: rgba(16, 18, 52, 0.75);
-  font-size: 14px;
-  font-weight: 800;
-  color: var(--gold);
 }
 
 /* 위쪽 진행 표시 */
@@ -877,7 +899,6 @@ button {
   font-weight: 700;
 }
 
-/* 응원 쓰기 */
 /* 캐릭터 전체 모습, 움직이지 않음 */
 .char-still {
   display: block;
@@ -905,8 +926,6 @@ button {
   font-size: 14px;
   font-weight: 700;
 }
-
-
 
 .panel .field + .error + .field {
   margin-top: 4px;
@@ -997,80 +1016,6 @@ button {
 }
 
 /* ---------- 모두의 소원 ---------- */
-.screen.sky-view {
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: flex-start;
-  background:
-    linear-gradient(180deg, rgba(7, 9, 32, 0.35), rgba(7, 9, 32, 0.6)),
-    url(/assets/bg_far_panorama.webp) 22% 0 / auto 140% no-repeat,
-    #0b0d2a;
-  image-rendering: pixelated;
-}
-
-.sky-top {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: calc(var(--sa-t) + 12px) 16px 4px;
-  font-size: 17px;
-  image-rendering: auto;
-}
-
-.sky-top span {
-  font-size: 13px;
-  opacity: 0.8;
-}
-
-.sky-hint {
-  margin: 4px 16px 0;
-  font-size: 13px;
-  opacity: 0.75;
-}
-
-.sky-scroll {
-  flex: 1;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-}
-
-.sky-field {
-  position: relative;
-  margin: 0 8px;
-}
-
-.sky-lantern {
-  position: absolute;
-  width: 34px;
-  height: 106px;
-  padding: 0;
-  border: none;
-  background: none;
-  transform: translateX(-50%);
-  animation: float 4s ease-in-out infinite;
-}
-
-.sky-lantern img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  filter: drop-shadow(0 0 8px rgba(255, 190, 90, 0.7));
-}
-
-.sky-lantern.seed img {
-  filter: brightness(0.85) drop-shadow(0 0 6px rgba(255, 190, 90, 0.5));
-}
-
-.sky-lantern.mine {
-  width: 44px;
-  height: 138px;
-}
-
-.sky-lantern.mine img {
-  filter: drop-shadow(0 0 14px rgba(255, 138, 91, 1));
-}
 
 .mine-tag {
   position: absolute;
@@ -1318,16 +1263,6 @@ button {
   }
 }
 
-@keyframes sway {
-  0%,
-  100% {
-    transform: translateX(-50%) rotate(-3deg);
-  }
-  50% {
-    transform: translateX(-50%) rotate(3deg);
-  }
-}
-
 @keyframes hang {
   from {
     transform: translateX(-50%) translateY(60vh) scale(0.6);
@@ -1341,16 +1276,6 @@ button {
 @keyframes pop {
   50% {
     transform: translateX(-50%) scale(1.18);
-  }
-}
-
-@keyframes float {
-  0%,
-  100% {
-    transform: translateX(-50%) translateY(0);
-  }
-  50% {
-    transform: translateX(-50%) translateY(-8px);
   }
 }
 
@@ -1397,87 +1322,6 @@ button {
 }
 
 /* ---------- 모두의 소원: 함께 비는 소원 (위쪽 흐름) ---------- */
-.sky-lane {
-  margin: 8px 0 0;
-  padding: 8px 0 10px;
-  background: linear-gradient(180deg, rgba(255, 190, 110, 0.14), rgba(255, 190, 110, 0.04));
-  border-top: 1px solid rgba(255, 211, 107, 0.25);
-  border-bottom: 1px solid rgba(255, 211, 107, 0.25);
-}
-
-.lane-title {
-  margin: 0 16px 6px;
-  font-size: 13px;
-  font-weight: 800;
-  color: var(--gold);
-}
-
-.lane-window {
-  overflow: hidden;
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
-  mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
-}
-
-.lane-track {
-  display: flex;
-  gap: 10px;
-  width: max-content;
-  padding: 0 5px;
-  animation: lane 30s linear infinite;
-}
-
-.lane-track:active {
-  animation-play-state: paused;
-}
-
-.lane-card {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 46px;
-  padding: 0 14px 0 6px;
-  border-radius: 23px;
-  border: 1.5px solid rgba(255, 211, 107, 0.55);
-  background: rgba(46, 36, 80, 0.85);
-  white-space: nowrap;
-  font-size: 14px;
-  font-weight: 700;
-}
-
-.lane-card .char-still {
-  margin-top: -6px;
-}
-
-.lane-same {
-  color: #ffb3a0;
-  font-size: 12px;
-}
-
-.lane-seed {
-  padding: 2px 6px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.1);
-  color: rgba(243, 238, 221, 0.7);
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-@keyframes lane {
-  to {
-    transform: translateX(-50%);
-  }
-}
-
-/* 같은 소원이 많을수록 큰 등불, 밝은 빛 (--glow: 0~1) */
-.sky-lantern.popular {
-  width: calc(34px * (1 + 0.45 * var(--glow)));
-  height: calc(106px * (1 + 0.45 * var(--glow)));
-  z-index: 1;
-}
-
-.sky-lantern.popular img {
-  filter: brightness(calc(1 + 0.25 * var(--glow))) drop-shadow(0 0 calc(8px + 16px * var(--glow)) rgba(255, 200, 110, 0.95));
-}
 
 /* ---------- 친구 첫 안내 카드, 응원 뒤 "나도 소원 빌기" 카드 ---------- */
 .intro-card {
@@ -1580,14 +1424,7 @@ button {
   opacity: 0;
   animation: loading-in 0.2s ease 0.3s forwards;
 }
-.loading-lantern {
-  width: 30px;
-  height: 94px;
-  background: url(/assets/cheer_lantern.webp) center / contain no-repeat;
-  filter: drop-shadow(0 0 14px rgba(255, 196, 110, 0.85));
-  transform-origin: 50% 0;
-  animation: boot-sway 2.4s ease-in-out infinite;
-}
+
 .loading-dots::after {
   content: "";
   animation: boot-dots 1.2s steps(4) infinite;
@@ -1598,8 +1435,824 @@ button {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .loading-lantern,
   .loading-dots::after {
     animation: none;
+  }
+}
+
+/* =========================================================
+   편지 컨셉 언덕 화면 (2026-12 개편)
+   눈 덮인 언덕 + 해 배경, 위쪽 빨랫줄에 응원 편지, 아래에 캐릭터와 우체통.
+   아래 규칙이 위쪽 예전(밤하늘·등불) 규칙을 덮는다.
+   ========================================================= */
+.screen.hill {
+  background: #dacfcc;
+  color: #2b2558;
+}
+
+.hill-sky {
+  height: auto;
+  inset: 0;
+  overflow: hidden;
+}
+
+.hill-scene {
+  position: absolute;
+  background: url(/assets/bg_snow.webp) center / 100% 100% no-repeat;
+}
+
+/* 그림 속 해 자리(가로 50%, 세로 약 49%)에 빛을 얹는다 */
+.sun-glow {
+  left: 50%;
+  top: 49%;
+  width: 70%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, rgba(255, 236, 170, 0.9), rgba(255, 190, 120, 0.35) 35%, transparent 65%);
+}
+
+.hill.risen .sun-glow {
+  opacity: 0.55;
+  transform: translate(-50%, -50%);
+}
+
+.hill.rising .sun-glow {
+  animation: sun-glow-up 3s ease-out forwards;
+}
+
+@keyframes sun-glow-up {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.6);
+  }
+  to {
+    opacity: 0.75;
+    transform: translate(-50%, -50%) scale(1.15);
+  }
+}
+
+/* 위쪽 진행 표시: 흰 글씨 + 노란 진행 막대 */
+.hill .hill-top {
+  color: #ffffff;
+  padding-top: calc(var(--sa-t) + 18px);
+  padding-left: 20px;
+  padding-right: 20px;
+}
+
+.hill .hill-title {
+  font-size: 20px;
+  text-shadow: 0 1px 8px rgba(60, 50, 120, 0.35);
+}
+
+.hill .progress {
+  margin-top: 12px;
+  gap: 14px;
+}
+
+.hill .progress .bar {
+  height: 10px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.45);
+}
+
+.hill .progress .bar i {
+  border-radius: 5px;
+  background: linear-gradient(90deg, #ffd36b, #ffbf47);
+}
+
+.hill .progress .count {
+  font-size: 18px;
+  font-weight: 800;
+  text-shadow: 0 1px 6px rgba(60, 50, 120, 0.35);
+}
+
+.hill .progress .count b {
+  color: #ffd36b;
+}
+
+.hill .subline {
+  margin-top: 8px;
+  font-size: 14px;
+  opacity: 1;
+  text-shadow: 0 1px 6px rgba(60, 50, 120, 0.45);
+}
+
+.hill .wish-line {
+  color: #fff3c4;
+}
+
+/* 빨랫줄과 편지 */
+.hill .ropes path {
+  stroke: #b48a5e;
+  stroke-width: 3;
+  stroke-linecap: round;
+  opacity: 1;
+}
+
+.hill .pin {
+  position: absolute;
+  height: auto;
+  transform: translate(-50%, -45%);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.letter {
+  position: absolute;
+  padding: 0;
+  border: none;
+  background: no-repeat center / contain;
+  transform: translateX(-50%) rotate(var(--tilt, 0deg));
+  transform-origin: 50% 0;
+  pointer-events: auto;
+  filter: drop-shadow(0 3px 3px rgba(80, 60, 110, 0.25));
+  animation: letter-sway 3.2s ease-in-out infinite;
+}
+
+.letter.empty {
+  background-image: url(/assets/letters/empty.webp);
+  opacity: 0.75;
+  filter: none;
+  pointer-events: none;
+  animation: none;
+}
+
+/* 열린 편지(해돋이 뒤)는 따뜻하게 반짝인다 */
+.letter.lit {
+  filter: drop-shadow(0 0 8px rgba(255, 214, 130, 0.95));
+}
+
+.letter.arrive {
+  animation:
+    letter-hang 0.9s cubic-bezier(0.2, 0.9, 0.3, 1.2),
+    letter-sway 3.2s ease-in-out 0.9s infinite;
+}
+
+.letter.pop {
+  animation:
+    letter-pop 0.5s ease,
+    letter-sway 3.2s ease-in-out 0.5s infinite;
+}
+
+@keyframes letter-sway {
+  0%,
+  100% {
+    transform: translateX(-50%) rotate(calc(var(--tilt, 0deg) - 2deg));
+  }
+  50% {
+    transform: translateX(-50%) rotate(calc(var(--tilt, 0deg) + 2deg));
+  }
+}
+
+@keyframes letter-hang {
+  from {
+    transform: translateX(-50%) translateY(-60px) rotate(-20deg);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(-50%) rotate(var(--tilt, 0deg));
+    opacity: 1;
+  }
+}
+
+@keyframes letter-pop {
+  50% {
+    transform: translateX(-50%) rotate(var(--tilt, 0deg)) scale(1.25);
+  }
+}
+
+/* 아래쪽 무대: 말풍선 + 캐릭터, 오른쪽에 우체통 */
+.hill .hill-stage {
+  flex-direction: row;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 4px;
+  padding-left: 40px;
+}
+
+.hill .who {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.hill .wish-sign {
+  max-width: 230px;
+  margin-bottom: 14px;
+  padding: 12px 18px;
+  border: none;
+  border-radius: 18px;
+  background: rgba(255, 252, 246, 0.96);
+  color: #3a2f2a;
+  box-shadow: 0 6px 18px rgba(90, 70, 110, 0.18);
+  font-size: 17px;
+}
+
+.hill .wish-sign::after {
+  bottom: -9px;
+  width: 18px;
+  height: 18px;
+  margin-left: -9px;
+  background: rgba(255, 252, 246, 0.96);
+  transform: rotate(45deg);
+  border-radius: 3px;
+}
+
+.hill .figure {
+  margin-bottom: 0;
+  filter: drop-shadow(0 8px 6px rgba(90, 70, 110, 0.22));
+}
+
+.hill .figure.cheer {
+  animation: pick-hop 0.7s ease-in-out infinite;
+}
+
+.char-img {
+  display: block;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.hill .mailbox {
+  width: 92px;
+  height: auto;
+  margin-bottom: 2px;
+  filter: drop-shadow(0 8px 6px rgba(90, 70, 110, 0.2));
+  pointer-events: none;
+}
+
+/* 아래 버튼: 보조(모두의 소원)는 흰색, 주요 버튼은 우체통 빨간색 */
+.hill .btn {
+  background: #d9463f;
+  color: #ffffff;
+  box-shadow: 0 6px 16px rgba(180, 60, 50, 0.28);
+}
+
+.hill .btn.side {
+  background: rgba(255, 255, 255, 0.92);
+  border: none;
+  color: #4b3f8f;
+  box-shadow: 0 6px 16px rgba(90, 70, 110, 0.16);
+}
+
+.hill .sunrise-btn {
+  background: linear-gradient(90deg, #ffb347, #ff7a5b);
+  color: #ffffff;
+}
+
+.hill .cheer-status {
+  color: #2f7a4b;
+  text-shadow: none;
+}
+
+.hill .cheer-status .link-btn,
+.hill .hill-bottom .sub-actions .link-btn,
+.hill .hill-bottom .sub-actions .dot {
+  color: #4b3f6b;
+  text-shadow: none;
+  opacity: 1;
+}
+
+/* 밝은 카드(팝업)도 같은 색으로 */
+.panel.light {
+  color: #2b2558;
+}
+
+.panel.light .result-title {
+  color: #2b2558;
+}
+
+.panel.light .btn.secondary {
+  background: #f1eaea;
+  color: #4b3f6b;
+}
+
+.panel.light .form-wish {
+  background: #f6f0ee;
+  color: #3a2f2a;
+}
+
+.panel.light .cheer-from,
+.panel.light .intro-who {
+  color: #c9463f;
+}
+
+.panel.light .intro-secret {
+  color: #6b6382;
+  opacity: 1;
+}
+
+.panel.light .invite {
+  border-top-color: #ece4e4;
+}
+
+.cheer-card .cheer-lantern {
+  width: 76px;
+  filter: drop-shadow(0 4px 6px rgba(90, 70, 110, 0.25));
+}
+
+.done-lantern {
+  width: 76px;
+  height: auto;
+  filter: drop-shadow(0 4px 6px rgba(90, 70, 110, 0.25));
+}
+
+/* 받은 편지 목록 패널 */
+.msg-panel {
+  background: rgba(255, 252, 248, 0.97);
+  border-left: none;
+  color: #2b2558;
+  box-shadow: -8px 0 24px rgba(90, 70, 110, 0.2);
+}
+
+.msg-list li {
+  background: #fff1ef;
+  color: #3a2f2a;
+}
+
+.msg-list b {
+  color: #c9463f;
+}
+
+.screen.side {
+  background: rgba(60, 50, 100, 0.25);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .letter,
+  .hill .figure.cheer {
+    animation: none;
+  }
+}
+
+.msg-panel .icon-btn {
+  border: none;
+  background: #f1eaea;
+  color: #4b3f6b;
+}
+
+/* 해돋이 때 해 쪽으로 걸어가기: 말풍선은 잠깐 숨기고(우체통은 그대로), 걸음마다 통통 */
+.hill .hill-stage.walking .wish-sign {
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+.hill .figure {
+  transform-origin: 50% 100%;
+}
+
+.hill .figure.stepping img {
+  animation: step-bob 0.52s ease-in-out infinite;
+}
+
+@keyframes step-bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-2deg);
+  }
+  50% {
+    transform: translateY(-5px) rotate(2deg);
+  }
+}
+
+/* ---------- 모두의 소원: 빨랫줄 편지 ---------- */
+.screen.wall {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  background: url(/assets/bg_wall.webp) 50% 100% / cover no-repeat, #c9bfe2;
+  color: #2b2558;
+}
+
+.wall-top {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: calc(var(--sa-t) + 14px) 16px 6px;
+}
+
+.wall-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wall-head b {
+  font-size: 24px;
+  font-weight: 400;
+  color: #fff;
+  text-shadow: 0 2px 6px rgba(70, 60, 140, 0.35);
+}
+
+.wall-total {
+  padding: 6px 12px;
+  border-radius: 16px;
+  background: rgba(70, 64, 140, 0.35);
+  color: #fff;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.wall-total em {
+  font-style: normal;
+  color: #ffd36b;
+}
+
+.wall-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 46px;
+  padding: 0 14px 0 16px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 4px 14px rgba(90, 70, 140, 0.15);
+  color: #6b6382;
+}
+
+.wall-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: none;
+  color: #2b2558;
+  font-size: 16px;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.wall-search input::placeholder {
+  color: #8f88a6;
+}
+
+.wall-search input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+
+.wall-mine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 10px 0 14px;
+  border: none;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 4px 14px rgba(90, 70, 140, 0.15);
+  color: #2b2558;
+  font-size: 15px;
+  text-align: left;
+}
+
+.wall-mine-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.wall-mine-text b {
+  font-weight: 400;
+  color: #c9463f;
+}
+
+.wall-mine-text small {
+  font-size: 13px;
+  color: #6b6382;
+}
+
+.wall-mine-go {
+  flex: none;
+  padding: 5px 10px;
+  border-radius: 12px;
+  border: 1px solid #d8d0e4;
+  font-size: 13px;
+  color: #4b3f6b;
+}
+
+/* 아래쪽 캐릭터와 우체통(배경 그림)은 가리지 않게 스크롤 칸을 그 위에서 끝낸다 */
+.wall-scroll {
+  flex: 1;
+  min-height: 0;
+  margin-bottom: 29vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 14px, #000 calc(100% - 26px), transparent);
+  mask-image: linear-gradient(180deg, transparent 0, #000 14px, #000 calc(100% - 26px), transparent);
+}
+
+.wall-ropes {
+  padding: 18px 6px 30px;
+}
+
+.wall-row {
+  position: relative;
+  height: 96px;
+}
+
+.wall-rope {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 40px;
+  overflow: visible;
+}
+
+.wall-rope path {
+  fill: none;
+  stroke: #b48a5e;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.wall-letter {
+  position: absolute;
+  width: min(64px, 16.5vw);
+  aspect-ratio: 200 / 142;
+  margin-top: 4px;
+  padding: 0;
+  border: none;
+  background: center / contain no-repeat;
+  transform: translateX(-50%) rotate(var(--tilt, 0deg));
+  transform-origin: 50% 0;
+  filter: drop-shadow(0 3px 3px rgba(90, 70, 110, 0.22));
+  animation: wall-sway 3.2s ease-in-out infinite;
+}
+
+.wall-letter .pin {
+  position: absolute;
+  left: 50%;
+  top: -12px;
+  width: 12px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.wall-badge {
+  position: absolute;
+  right: -10px;
+  bottom: -14px;
+  padding: 2px 7px;
+  border-radius: 10px;
+  background: #fff;
+  color: #d9463f;
+  font-size: 12px;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(90, 70, 110, 0.2);
+}
+
+.wall-letter.mine {
+  width: min(72px, 18.5vw);
+  filter: drop-shadow(0 0 8px rgba(255, 220, 120, 0.95)) drop-shadow(0 3px 3px rgba(90, 70, 110, 0.22));
+}
+
+.wall-letter .mine-tag {
+  bottom: -16px;
+  background: #d9463f;
+  color: #fff;
+  font-weight: 400;
+}
+
+@keyframes wall-sway {
+  0%,
+  100% {
+    transform: translateX(-50%) rotate(var(--tilt, 0deg));
+  }
+  50% {
+    transform: translateX(-50%) rotate(calc(var(--tilt, 0deg) * -0.6));
+  }
+}
+
+.wall-empty {
+  margin: 40px 16px;
+  text-align: center;
+  font-size: 16px;
+  color: #fff;
+  text-shadow: 0 2px 6px rgba(70, 60, 140, 0.35);
+}
+
+.wall-more {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--sa-b) + 18px);
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 8px 16px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 4px 12px rgba(90, 70, 110, 0.18);
+  color: #4b3f6b;
+  font-size: 14px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.wall-more[hidden],
+.wall-empty[hidden],
+.wall-badge[hidden] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wall-letter {
+    animation: none;
+  }
+}
+
+/* 소원 카드(밝게) */
+.sky-detail.light .detail-nick {
+  color: #c9463f;
+}
+
+.sky-detail.light .detail-wish {
+  color: #2b2558;
+}
+
+.sky-detail.light .same-heart {
+  border-color: #f2c6bd;
+  background: #fff1ef;
+  color: #c9463f;
+}
+
+.sky-detail.light .same-heart.on {
+  background: #d9463f;
+  border-color: #d9463f;
+  color: #fff;
+}
+
+.sky-detail.light .cheer-done {
+  color: #2f9a5a;
+}
+
+.sky-detail.light .seed-note {
+  background: #f6f0ee;
+  color: #6b6382;
+}
+
+.sky-detail.light .cheer-pill {
+  border-color: #d8d0e4;
+  background: #f7f3f8;
+  color: #8f88a6;
+}
+
+.sky-detail.light .cheer-pill-send {
+  background: #ece6f1;
+}
+
+.sky-detail.light .wish-invite {
+  background: #fff6e8;
+  border-color: #f3dfb8;
+}
+
+.sky-detail.light .wish-invite b {
+  color: #c9463f;
+}
+
+.sky-detail.light .wish-invite span {
+  color: #6b6382;
+}
+
+.sky-detail.light .link-btn {
+  color: #6b6382;
+}
+
+/* ---------- 앱 안 로딩: 지금 화면을 하얗게 흐리고 그 위에서 우체통이 흔들흔들 ---------- */
+.loading-cover {
+  background: rgba(255, 250, 246, 0.6);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #4b3f6b;
+  font-weight: 400;
+  gap: 18px;
+}
+
+.loading-post {
+  width: 120px;
+  height: 120px;
+  background: url(/assets/letters/mailbox.webp) center / contain no-repeat;
+  filter: drop-shadow(0 8px 10px rgba(90, 70, 110, 0.25));
+  transform-origin: 50% 100%;
+  animation: post-wobble 1.4s ease-in-out infinite;
+}
+
+.loading-shadow {
+  width: 70px;
+  height: 10px;
+  margin-top: -22px;
+  border-radius: 50%;
+  background: rgba(90, 70, 110, 0.18);
+}
+
+.loading-label {
+  padding: 7px 16px;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 4px 12px rgba(90, 70, 110, 0.18);
+  font-size: 16px;
+}
+
+@keyframes post-wobble {
+  0%,
+  100% {
+    transform: rotate(0) scale(1);
+  }
+  20% {
+    transform: rotate(-6deg);
+  }
+  40% {
+    transform: rotate(5deg);
+  }
+  60% {
+    transform: rotate(-3deg);
+  }
+  80% {
+    transform: rotate(0) scale(1.04, 0.96);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-post {
+    animation: none;
+  }
+}
+
+/* ---------- 목표 없는 우체통: 막대 없이 편지 수만, 많으면 "+N" ---------- */
+.hill-top.no-goal .progress .bar {
+  display: none;
+}
+.hill-top.no-goal .progress .count {
+  font-size: 16px;
+}
+.letter.more {
+  display: grid;
+  place-items: center;
+  border: 2px dashed rgba(255, 255, 255, 0.85);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.35);
+  color: #6a4fb0;
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+.msg-list li.locked span {
+  font-size: 13px;
+  color: #9a7a5a;
+}
+.push-banner.milestone b {
+  font-size: 15px;
+}
+
+/* 새해까지 남은 시간 (초 단위): 제목 줄 오른쪽 알약 */
+.hill .hill-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+.countdown {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-left: auto;
+  padding: 7px 16px;
+  border: 1.5px solid rgba(255, 214, 140, 0.85);
+  border-radius: 999px;
+  background: rgba(58, 48, 120, 0.42);
+  box-shadow: 0 0 12px rgba(255, 210, 140, 0.35), inset 0 0 8px rgba(255, 220, 160, 0.15);
+  color: #fff;
+  font-size: 13px;
+  white-space: nowrap;
+  text-shadow: 0 1px 4px rgba(40, 30, 90, 0.35);
+}
+.countdown[hidden] {
+  display: none;
+}
+.countdown b {
+  font-size: 17px;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.3px;
+}
+/* 좁은 화면(갤럭시 360px 등): 제목 줄에 함께 들어가게 알약을 줄인다 */
+@media (max-width: 379px) {
+  .hill .hill-title {
+    font-size: 18px;
+  }
+  .countdown {
+    gap: 5px;
+    padding: 6px 11px;
+    font-size: 11px;
+  }
+  .countdown b {
+    font-size: 15px;
+    letter-spacing: 0;
   }
 }

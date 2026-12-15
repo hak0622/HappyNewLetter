@@ -1,22 +1,28 @@
-import { getCharacter } from "../data/characters";
+import { backUrls, getCharacter, SELECTABLE } from "../data/characters";
 import { checkCheer, checkNickname, CHEER_MAX, NICKNAME_MAX } from "../services/filter";
 import {
   canSeeSunrise,
+  countdown,
   goalReached,
   hasCheered,
+  hasGoal,
+  isNewYear,
+  letterCount,
   isOpened,
   progress,
+  RECENT_CHEERS,
   visibleCheers,
   type Cheer,
   type Hill,
 } from "../services/hills";
 import { isPopular } from "../services/sameWish";
-import { charSprite, h, toast } from "./dom";
+import { charImg, h, toast } from "./dom";
 import { click, confirmDialog, inputField, mountBase, pushOverlay } from "./screens";
 
 /**
  * 내 해돋이 언덕 (주인) / 친구 언덕 (링크로 들어온 사람) 화면.
- * 하늘은 응원 진행률만큼 밤 → 동틀 녘으로 옮겨 가고, 응원 등불은 캐릭터보다 높은 줄에 걸린다.
+ * 눈 덮인 언덕 너머로 해가 보이고, 받은 응원 편지는 위쪽 빨랫줄에 집게로 걸린다.
+ * 응원이 모일수록 하늘이 밝아지고, 해돋이를 보면 편지가 열린다.
  */
 
 export interface HillViewActions {
@@ -30,6 +36,8 @@ export interface HillViewActions {
   uncheer(): Promise<Hill>;
   sunriseSeen(): Promise<Hill>;
   hideCheer(c: Cheer): Promise<Hill>;
+  /** 응원을 빠짐없이 담은 언덕 (받은 편지 목록을 열 때) */
+  loadAll(): Promise<Hill>;
   /** 이 소원의 "같은 소원" 개수 */
   sameCount(): number;
   /** 개발용: 가짜 친구 응원 추가 */
@@ -41,15 +49,31 @@ export interface HillView {
   update(hill: Hill): void;
 }
 
-/** 해돋이 전 하늘은 여기까지만 밝아진다 (해는 아직 안 보임) */
-const PRE_SUNRISE_MAX = 0.72;
-/** 파노라마(2172×724) 크기와 눈 덮인 바닥 표면 높이 비율 */
-const PANO_W = 2172;
-const PANO_H = 724;
-const GROUND_LINE = 618 / PANO_H;
+/** 배경 그림(눈 언덕 + 나무 + 해, 783×1280) 크기 */
+const SCENE_W = 783;
+const SCENE_H = 1280;
+/** 응원 편지 색 (편지마다 고정) */
+const LETTER_COLORS = ["pink", "blue", "green", "purple", "yellow"] as const;
+/** 편지 그림 비율 (200×142) */
+const LETTER_RATIO = 142 / 200;
 
-function skyPos(hill: Hill): number {
-  return hill.sunriseSeenAt ? 1 : progress(hill) * PRE_SUNRISE_MAX;
+export function letterColor(id: string): string {
+  let n = 0;
+  for (const ch of id) n = (n * 31 + ch.charCodeAt(0)) >>> 0;
+  return LETTER_COLORS[n % LETTER_COLORS.length];
+}
+
+/** 빨랫줄에 거는 편지 수 (더 많으면 "+N통"으로 줄이고, 전체는 목록에서 본다) */
+const MAX_ON_ROPE = RECENT_CHEERS;
+/** 편지가 이만큼 모이면 축하해 준다 */
+const MILESTONES = [5, 10, 30, 50, 100, 200, 300, 500];
+
+/** 친구가 쓴 편지가 언제 열리는지 한 줄로 */
+function whenOpens(hill: Hill): string {
+  if (hill.sunriseSeenAt) return "편지는 바로 전해져요";
+  if (isNewYear()) return "편지는 비밀로 간직했다가, 우체통 주인이 해돋이를 보면 열려요";
+  if (hasGoal(hill)) return `편지는 비밀로 간직했다가, 1월 1일 0시나 ${hill.goal}통이 모이면 열려요`;
+  return "편지는 비밀로 간직했다가, 1월 1일 0시에 한꺼번에 열려요";
 }
 
 export function showHill(
@@ -71,32 +95,32 @@ export function showHill(
   const a = opts.actions;
   let busy = false; // 해돋이 연출 중
 
-  // 하늘 그림(파노라마)의 눈 덮인 돌담 바닥 위에 캐릭터를 세운다
-  const night = h("div", { class: "hill-night" });
+  // 배경 그림은 화면을 꽉 채우고(cover), 해 빛은 그림 속 해 자리에 얹는다
   const sunGlow = h("div", { class: "sun-glow" });
-  const pano = h("div", { class: "pano" });
-  const sky = h("div", { class: "hill-sky" }, pano, sunGlow, night);
-  let pan = skyPos(hill);
-  /** 파노라마 위치 0(밤) ~ 1(해돋이). 그림 크기에 맞춰 px로 옮긴다 */
-  function setPan(p: number): void {
-    pan = p;
-    const H = sky.clientHeight;
+  const scene = h("div", { class: "hill-scene" }, sunGlow);
+  const sky = h("div", { class: "hill-sky" }, scene);
+  function fitScene(): void {
     const W = el.clientWidth;
-    if (!H || !W) return;
-    const imgW = (H * PANO_W) / PANO_H;
-    pano.style.width = `${imgW}px`;
-    pano.style.transform = `translateX(${-p * (imgW - W)}px)`;
+    const H = el.clientHeight;
+    if (!W || !H) return;
+    const k = Math.max(W / SCENE_W, H / SCENE_H);
+    scene.style.width = `${SCENE_W * k}px`;
+    scene.style.height = `${SCENE_H * k}px`;
+    scene.style.left = `${(W - SCENE_W * k) / 2}px`;
+    scene.style.top = `${(H - SCENE_H * k) / 2}px`;
   }
   const strings = h("div", { class: "strings" });
   const sign = h("div", { class: "wish-sign" });
-  // 언덕 위 캐릭터 크기 (폰에서 너무 커 보이지 않게 120 → 100)
-  const figure = h("div", { class: "figure" }, charSprite(hill.character, 100));
-  const nameTag = h("div", { class: "name-tag" });
-  const stage = h("div", { class: "hill-stage" }, sign, figure, nameTag);
+  const figure = h("div", { class: "figure" }, charImg(hill.character, 132));
+  const mailbox = h("img", { class: "mailbox", src: "./assets/letters/mailbox.webp", alt: "", draggable: false });
+  const stage = h("div", { class: "hill-stage" }, h("div", { class: "who" }, sign, figure), mailbox);
 
   const count = h("b");
   const bar = h("i");
   const subline = h("span", { class: "subline" });
+  // 새해까지 남은 시간 (1초마다 줄어든다)
+  const timerText = h("b");
+  const timer = h("div", { class: "countdown" },timerText);
   const wishLine = h("span", { class: "subline wish-line" });
   const top = h(
     "div",
@@ -105,8 +129,9 @@ export function showHill(
       "div",
       { class: "hill-title" },
       h("span", { class: "owner-name" }),
+      timer,
     ),
-    h("div", { class: "progress" }, h("div", { class: "bar" }, bar), h("div", { class: "count" }, "응원 ", count)),
+    h("div", { class: "progress" }, h("div", { class: "bar" }, bar), h("div", { class: "count" }, "응원 편지 ", count)),
     subline,
     wishLine,
   );
@@ -117,14 +142,20 @@ export function showHill(
 
   /* ---------- 그리기 ---------- */
   function renderTexts(): void {
-    const n = visibleCheers(hill).length;
+    const n = letterCount(hill);
     const ch = getCharacter(hill.character);
-    (top.querySelector(".owner-name") as HTMLElement).textContent = owner ? "내 해돋이 언덕" : `${hill.nickname}님의 해돋이 언덕`;
-    count.textContent = hill.sunriseSeenAt ? `${n}개` : `${Math.min(n, hill.goal)} / ${hill.goal}`;
+    (top.querySelector(".owner-name") as HTMLElement).textContent = owner ? "내 해돋이 우체통" : `${hill.nickname}님의 해돋이 우체통`;
+    const opened = !!hill.sunriseSeenAt;
+    const goalMode = hasGoal(hill) && !opened && !isNewYear();
+    count.textContent = goalMode ? `${Math.min(n, hill.goal)} / ${hill.goal}` : `${n}통`;
     bar.style.width = `${progress(hill) * 100}%`;
-    if (hill.sunriseSeenAt) subline.textContent = owner ? "해가 떴어요! 새로 오는 응원은 바로 열려요" : "해가 뜬 언덕이에요. 응원은 바로 전해져요";
-    else if (goalReached(hill)) subline.textContent = owner ? "응원이 다 모였어요! 해돋이를 보러 가요" : "응원이 다 모였어요! 곧 해가 떠요";
-    else subline.textContent = `${hill.goal - n}개 더 모이면 해가 떠요`;
+    top.classList.toggle("no-goal", !goalMode);
+    if (opened) subline.textContent = owner ? "해가 떴어요! 새로 오는 편지는 바로 열려요" : "해가 뜬 우체통이에요. 편지는 바로 전해져요";
+    else if (canSeeSunrise(hill)) subline.textContent = owner ? (goalReached(hill) && !isNewYear() ? "편지가 다 모였어요! 해돋이를 보러 가요" : "새해가 밝았어요! 해돋이를 보러 가요") : "새해가 밝았어요! 곧 편지가 열려요";
+    else if (isNewYear()) subline.textContent = owner ? "첫 편지가 오면 해가 떠요" : "첫 편지를 보내 주면 해가 떠요";
+    else if (goalMode) subline.textContent = `${hill.goal - n}통 더 모이거나 1월 1일 0시가 되면 열려요`;
+    else subline.textContent = "1월 1일 0시에 한꺼번에 열려요";
+    tickTimer();
     sign.replaceChildren(h("span", { class: "sign-text", textContent: hill.wish }));
     // 해돋이를 본 뒤에는 소원이 하늘로 올라가서 캐릭터 위에는 없다 (위쪽에 글로 남긴다)
     sign.hidden = !!hill.sunriseSeenAt;
@@ -133,39 +164,57 @@ export function showHill(
     wishLine.textContent = isPopular(same)
       ? `“${hill.wish}” · 모두의 소원에서 빛나고 있어요 ♥ ${same}`
       : `“${hill.wish}” · 모두의 소원에 올라갔어요`;
-    nameTag.textContent = hill.nickname;
     figure.title = `${ch.name} · ${ch.meaning}`;
-    if (!busy) setPan(skyPos(hill));
-    night.style.opacity = String(hill.sunriseSeenAt ? 0 : 0.55 * (1 - progress(hill)));
     el.classList.toggle("risen", !!hill.sunriseSeenAt);
   }
 
-  function slotCount(): number {
-    return Math.max(hill.goal, visibleCheers(hill).length);
+  /** 빨랫줄 자리 수: 예전 우체통은 목표만큼, 새 우체통은 처음에 빈 자리 5개를 보여 주고 편지가 오는 만큼 늘린다 */
+  /** 남은 시간을 고쳐 쓴다. 0이 되는 순간 화면을 새해 모습으로 바꾼다 */
+  let wasNewYear = isNewYear();
+  function tickTimer(): void {
+    const text = hill.sunriseSeenAt ? "" : countdown();
+    timer.hidden = !text;
+    timerText.textContent = text;
+    if (!wasNewYear && isNewYear()) {
+      wasNewYear = true;
+      if (busy) return;
+      renderAll();
+      if (owner && canSeeSunrise(hill)) setTimeout(notifyGoal, 400);
+    }
   }
 
-  /** 등불 줄 배치: 5개까지 한 줄, 그 이상은 두세 줄 */
-  function renderLanterns(animateNewId?: string): void {
-    const cheers = visibleCheers(hill);
+  function slotCount(): number {
+    const n = letterCount(hill);
+    return Math.min(MAX_ON_ROPE, Math.max(hasGoal(hill) ? hill.goal : 5, n));
+  }
+
+  /** 빨랫줄 배치: 5통까지 한 줄, 10통까지 두 줄, 그 이상은 세네 줄. 빈 자리는 점선 편지 */
+  function renderLetters(animateNewId?: string): void {
+    const all = visibleCheers(hill);
+    const count = letterCount(hill);
+    // 너무 많으면 최근 편지만 걸고 나머지는 "+N통"으로 (새로 온 편지가 늘 보이게)
+    const cheers = count > MAX_ON_ROPE ? all.slice(-(MAX_ON_ROPE - 1)) : all;
+    const more = count - cheers.length;
     const total = slotCount();
-    const rows = total <= 5 ? 1 : total <= 20 ? 2 : 3;
+    const rows = total <= 5 ? 1 : total <= 10 ? 2 : total <= 18 ? 3 : 4;
     const perRow = Math.ceil(total / rows);
     const w = el.clientWidth || 390;
     const hgt = el.clientHeight || 760;
     const spacing = w / (perRow + 1);
-    const topY = hgt * 0.15;
-    const maxGap = hgt * (rows === 3 ? 0.13 : 0.17);
-    // 등불 너비: 칸 간격과 줄 간격(아래 줄과 겹치지 않게) 중 작은 쪽에 맞춘다
-    const lw = Math.min(44, spacing * 0.72, rows > 1 ? (maxGap - 28) * (188 / 588) : 44);
-    const lh = lw * (588 / 188);
-    const rowGap = Math.min(lh + 28, maxGap);
+    // 위쪽 진행 표시 바로 아래부터, 해(화면 중간쯤)를 크게 가리지 않는 높이까지
+    const topY = (top.offsetHeight || 120) + 26;
+    const room = Math.max(90, hgt * 0.5 - topY);
+    const lw = Math.min(76, spacing * 0.86, rows > 1 ? (room / rows - 18) / LETTER_RATIO : 76);
+    const lh = lw * LETTER_RATIO;
+    const rowGap = rows > 1 ? Math.min(lh + 34, room / rows) : 0;
+    const pinW = Math.max(9, lw * 0.22);
     strings.replaceChildren();
     const svgNs = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(svgNs, "svg");
     svg.setAttribute("class", "ropes");
     svg.setAttribute("viewBox", `0 0 ${w} ${hgt}`);
     strings.append(svg);
-    const sag = 26;
+    const sag = 18;
     let idx = 0;
     for (let r = 0; r < rows; r++) {
       const y0 = topY + r * rowGap;
@@ -177,25 +226,39 @@ export function showHill(
         const t = (x + 10) / (w + 20);
         const y = (1 - t) * (1 - t) * y0 + 2 * (1 - t) * t * (y0 + sag * 2) + t * t * y0;
         const c = cheers[idx];
-        if (!c) {
-          const hook = h("span", { class: "hook" });
-          hook.style.left = `${x}px`;
-          hook.style.top = `${y}px`;
-          strings.append(hook);
+        // 마지막 자리는 "+N통" 꼬리표 (목록을 연다)
+        if (!c && more > 0 && idx === total - 1) {
+          const tag = h("button", { class: "letter more", type: "button", textContent: `+${more}` });
+          tag.style.left = `${x}px`;
+          tag.style.top = `${y + pinW * 0.6}px`;
+          tag.style.width = `${lw}px`;
+          tag.style.height = `${lh}px`;
+          tag.setAttribute("aria-label", `편지 ${more}통 더 보기`);
+          tag.onclick = () => openMessages(false);
+          strings.append(tag);
           continue;
         }
-        const lan = h("button", { class: "lantern", type: "button" });
-        lan.style.left = `${x}px`;
-        lan.style.top = `${y - lh * 0.04}px`;
-        lan.style.width = `${lw}px`;
-        lan.style.height = `${lh}px`;
-        lan.style.animationDelay = `${-((idx * 0.37) % 3)}s`;
-        lan.dataset.id = c.id;
-        lan.classList.toggle("lit", owner ? isOpened(hill) : !!hill.sunriseSeenAt);
-        lan.setAttribute("aria-label", `${c.nickname}님의 응원 등불`);
-        lan.onclick = () => onLanternTap(c);
-        if (c.id === animateNewId) lan.classList.add("arrive");
-        strings.append(lan);
+        const tilt = ((idx * 37) % 11) - 5; // 편지마다 살짝 다르게 기울인다
+        const item = c ? h("button", { class: "letter", type: "button" }) : h("span", { class: "letter empty" });
+        item.style.left = `${x}px`;
+        item.style.top = `${y + pinW * 0.6}px`;
+        item.style.width = `${lw}px`;
+        item.style.height = `${lh}px`;
+        item.style.setProperty("--tilt", `${tilt}deg`);
+        item.style.animationDelay = `${-((idx * 0.37) % 3)}s`;
+        if (c) {
+          item.style.backgroundImage = `url(./assets/letters/${letterColor(c.id)}.webp)`;
+          item.dataset.id = c.id;
+          item.classList.toggle("lit", owner ? isOpened(hill) : !!hill.sunriseSeenAt);
+          item.setAttribute("aria-label", `${c.nickname}님의 응원 편지`);
+          item.onclick = () => onLetterTap(c);
+          if (c.id === animateNewId) item.classList.add("arrive");
+        }
+        const pin = h("img", { class: "pin", src: "./assets/letters/pin.webp", alt: "" });
+        pin.style.left = `${x}px`;
+        pin.style.top = `${y}px`;
+        pin.style.width = `${pinW}px`;
+        strings.append(item, pin);
       }
     }
   }
@@ -209,12 +272,14 @@ export function showHill(
       const row = h("div", { class: "sub-actions" });
       if (canSeeSunrise(hill)) {
         bottom.append(ctaRow(btn("해돋이 보러 가기", () => void playSunrise(), "btn sunrise-btn")));
-        row.append(btn("응원 더 받기", a.share, "link-btn"));
+        row.append(btn("편지 더 받기", a.share, "link-btn"));
       } else if (hill.sunriseSeenAt) {
-        bottom.append(ctaRow(btn(`받은 응원 보기 (${visibleCheers(hill).length})`, () => openMessages(false))));
-        row.append(btn("응원 더 받기", a.share, "link-btn"), h("span", { class: "dot", ariaHidden: "true", textContent: "·" }), btn("새 소원 빌기", a.newWish, "link-btn"));
+        bottom.append(ctaRow(btn(`받은 편지 보기 (${letterCount(hill)})`, () => openMessages(false))));
+        row.append(btn("편지 더 받기", a.share, "link-btn"), h("span", { class: "dot", ariaHidden: "true", textContent: "·" }), btn("새 소원 빌기", a.newWish, "link-btn"));
       } else {
-        bottom.append(ctaRow(btn("내 소원 응원 받기", a.share)));
+        bottom.append(ctaRow(btn("응원 편지 부탁하기", a.share)));
+        const n = letterCount(hill);
+        if (n > 0) row.append(btn(`받은 편지 ${n}통 · 보낸 사람 보기`, () => openMessages(false), "link-btn"));
       }
       if (row.childElementCount) bottom.append(row);
       if (opts.dev && a.fakeCheer) {
@@ -226,21 +291,21 @@ export function showHill(
       const done = hasCheered(hill, opts.myKey);
       const mineHidden = hill.cheers.some((c) => c.fromKey === opts.myKey && c.hidden);
       const wrap = (main: HTMLElement) => (opts.back ? main : ctaRow(main));
-      const mineLabel = opts.hasMine ? "내 언덕 보러 가기" : "나도 소원 빌기";
+      const mineLabel = opts.hasMine ? "내 우체통 보러 가기" : "나도 소원 빌기";
       if (done) {
         // 응원을 단 뒤: 상태는 한 줄로, 큰 버튼은 다음에 할 일 (내 언덕으로)
         bottom.append(
           h(
             "div",
             { class: "cheer-status" },
-            h("span", { textContent: "✓ 응원 등불을 달았어요" }),
+            h("span", { textContent: "✓ 응원 편지를 보냈어요" }),
             mineHidden ? null : h("button", { class: "link-btn", textContent: "응원 취소", onclick: click(() => void cancelCheer()) }),
           ),
           wrap(btn(mineLabel, a.makeMine)),
         );
       } else {
         bottom.append(
-          wrap(btn("응원 메시지 남기기", openCheerForm)),
+          wrap(btn("응원 편지 쓰기", openCheerForm)),
           h("div", { class: "sub-actions" }, h("button", { class: "link-btn", textContent: mineLabel, onclick: click(a.makeMine) })),
         );
       }
@@ -261,30 +326,27 @@ export function showHill(
 
   function renderAll(newId?: string): void {
     renderTexts();
-    renderLanterns(newId);
+    renderLetters(newId);
     if (!busy) renderButtons();
     placeStage();
   }
 
-  /** 캐릭터가 아래 버튼에 가리지 않게 버튼 묶음 바로 위에 세운다 */
+  /** 캐릭터와 우체통이 아래 버튼에 가리지 않게 버튼 묶음 바로 위에 세운다 */
   function placeStage(): void {
-    const H = el.clientHeight;
-    if (!H || !bottom.offsetHeight) return;
-    // 발 높이 = 아래 버튼 위쪽에서 닉네임표 자리만큼 위
-    const feetY = H - bottom.offsetHeight - 34;
-    stage.style.bottom = `${H - feetY}px`;
-    // 파노라마의 눈 표면은 그림 높이의 85% 지점 → 그 선이 발 높이에 오도록 그림 높이를 맞춘다
-    sky.style.height = `${feetY / GROUND_LINE}px`;
-    setPan(pan);
+    fitScene();
+    if (!el.clientHeight || !bottom.offsetHeight) return;
+    stage.style.bottom = `${bottom.offsetHeight + 14}px`;
   }
 
   renderAll();
   // 레이아웃이 잡힌 뒤 크기에 맞춰 한 번 더
-  requestAnimationFrame(() => (renderLanterns(), placeStage()));
-  const onResize = () => (renderLanterns(), placeStage());
+  requestAnimationFrame(() => (renderLetters(), placeStage()));
+  const onResize = () => (renderLetters(), placeStage());
   window.addEventListener("resize", onResize);
+  const ticker = setInterval(tickTimer, 1000);
   new MutationObserver((_, obs) => {
     if (!el.isConnected) {
+      clearInterval(ticker);
       window.removeEventListener("resize", onResize);
       obs.disconnect();
     }
@@ -298,7 +360,7 @@ export function showHill(
       "button",
       { class: "push-banner", type: "button" },
       h("b", { textContent: "해맞이 소원" }),
-      h("span", { textContent: `응원 ${hill.goal}개가 모였어요! 해돋이를 보러 가 볼까요?` }),
+      h("span", { textContent: goalReached(hill) && !isNewYear() ? `응원 편지 ${hill.goal}통이 모였어요! 해돋이를 보러 가 볼까요?` : "새해가 밝았어요! 해돋이를 보러 가서 편지를 열어 볼까요?" }),
     );
     banner.onclick = () => {
       banner.remove();
@@ -308,13 +370,33 @@ export function showHill(
     setTimeout(() => banner.remove(), 5000);
   }
 
-  function onLanternTap(c: Cheer): void {
+  /** 편지 수가 기념할 만한 수(5·10·30통…)를 넘었으면 위에서 축하 알림을 띄운다 */
+  function celebrate(was: number): void {
+    const n = letterCount(hill);
+    const hit = MILESTONES.filter((m) => was < m && n >= m).at(-1);
+    if (!hit || hill.sunriseSeenAt) return;
+    setTimeout(() => {
+      if (!el.isConnected || busy) return;
+      el.querySelector(".push-banner")?.remove();
+      const banner = h(
+        "button",
+        { class: "push-banner milestone", type: "button" },
+        h("b", { textContent: `🎉 응원 편지 ${hit}통 돌파!` }),
+        h("span", { textContent: "1월 1일 0시에 한꺼번에 열려요. 친구들에게 더 부탁해 볼까요?" }),
+      );
+      banner.onclick = () => (banner.remove(), a.share());
+      el.append(banner);
+      setTimeout(() => banner.remove(), 4500);
+    }, 900);
+  }
+
+  function onLetterTap(c: Cheer): void {
     if (!owner) {
-      toast(c.fromKey === opts.myKey ? "내가 단 응원 등불이에요" : `${c.nickname}님이 단 응원 등불이에요`);
+      toast(c.fromKey === opts.myKey ? "내가 보낸 응원 편지예요" : `${c.nickname}님이 보낸 응원 편지예요`);
       return;
     }
     if (!isOpened(hill)) {
-      toast(`${c.nickname}님의 응원이에요. 해가 뜨면 열어 볼 수 있어요`);
+      toast(isNewYear() ? `${c.nickname}님의 편지예요. 해돋이를 보면 열려요` : `${c.nickname}님의 편지예요. 1월 1일 0시에 열려요`);
       return;
     }
     showCheerDetail(c);
@@ -327,8 +409,8 @@ export function showHill(
       { class: "screen dim" },
       h(
         "div",
-        { class: "panel cheer-card" },
-        h("img", { class: "cheer-lantern", src: "./assets/cheer_lantern.webp", alt: "" }),
+        { class: "panel light cheer-card" },
+        h("img", { class: "cheer-lantern", src: `./assets/letters/${letterColor(c.id)}.webp`, alt: "" }),
         h("p", { class: "cheer-from", textContent: `${c.nickname}님의 응원` }),
         h("p", { class: "cheer-msg", textContent: c.message }),
         h(
@@ -359,28 +441,39 @@ export function showHill(
     close = pushOverlay(el2);
   }
 
-  /** 받은 응원 목록 (오른쪽에서 열리는 패널). stagger면 하나씩 나타난다 */
+  /**
+   * 받은 응원 목록 (오른쪽에서 열리는 패널). stagger면 하나씩 나타난다.
+   * 서버는 최근 편지만 보내 주므로, 더 있으면 패널을 먼저 열고 나머지를 불러와 채운다
+   */
   function openMessages(stagger: boolean): void {
     let close = () => {};
     const list = h("ul", { class: "msg-list" });
-    visibleCheers(hill).forEach((c, i) => {
-      const li = h(
-        "li",
-        {},
-        h("b", { textContent: c.nickname }),
-        h("span", { textContent: c.message }),
+    const locked = !isOpened(hill);
+    const fill = (cheers: Cheer[]) => {
+      list.replaceChildren(
+        ...cheers.map((c, i) => {
+          const li = h(
+            "li",
+            { class: locked ? "locked" : "" },
+            h("b", { textContent: c.nickname }),
+            h("span", { textContent: locked ? "🔒 1월 1일 0시에 열려요" : c.message }),
+          );
+          li.onclick = () => (locked ? onLetterTap(c) : showCheerDetail(c));
+          // 앞의 몇 통만 하나씩 나타나게 (편지가 많아도 오래 기다리지 않게)
+          if (stagger) li.style.animationDelay = `${0.3 + Math.min(i, 12) * 0.3}s`;
+          return li;
+        }),
       );
-      li.onclick = () => showCheerDetail(c);
-      if (stagger) li.style.animationDelay = `${0.3 + i * 0.35}s`;
-      list.append(li);
-    });
+    };
+    fill(visibleCheers(hill));
+    const total = letterCount(hill);
     const panel = h(
       "aside",
       { class: "msg-panel" },
       h(
         "div",
         { class: "msg-head" },
-        h("b", { textContent: `받은 응원 ${visibleCheers(hill).length}개` }),
+        h("b", { textContent: locked ? `편지 보낸 친구 ${total}명` : `받은 편지 ${total}통` }),
         h("button", { class: "icon-btn", type: "button", textContent: "✕", ariaLabel: "닫기", onclick: click(() => close()) }),
       ),
       list,
@@ -389,6 +482,17 @@ export function showHill(
     el2.addEventListener("click", (e) => e.target === el2 && close());
     el2.addEventListener("overlay:dismiss", () => close());
     close = pushOverlay(el2);
+    if (total > visibleCheers(hill).length) {
+      const more = h("li", { class: "msg-loading", textContent: "편지를 더 불러오고 있어요…" });
+      list.append(more);
+      a.loadAll()
+        .then((full) => {
+          if (!el2.isConnected) return;
+          stagger = false;
+          fill(visibleCheers(full));
+        })
+        .catch(() => (more.textContent = "편지를 다 불러오지 못했어요. 잠시 후 다시 열어 주세요"));
+    }
   }
 
   async function playSunrise(): Promise<void> {
@@ -402,22 +506,23 @@ export function showHill(
     top.classList.add("fade");
     // 1) 해가 떠오른다
     el.classList.add("rising");
-    // 캐릭터가 해돋이 쪽으로 걸어간다 (배경이 흘러감)
-    pano.style.transition = "transform 3.6s cubic-bezier(.45,0,.3,1)";
-    night.style.transition = "opacity 3s ease";
-    figure.classList.add("walking");
-    setPan(1);
-    night.style.opacity = "0";
-    await wait(3600);
-    figure.classList.remove("walking");
+    // 뒷모습 그림이 있으면 캐릭터가 돌아서서 해 쪽으로 걸어간다. 없으면 제자리에서 기뻐서 폴짝 뛴다
+    const comeBack = await walkToSun();
+    if (!comeBack) {
+      figure.classList.add("cheer");
+      await wait(3000);
+      figure.classList.remove("cheer");
+    }
     await wait(300);
-    // 2) 등불에 하나씩 불이 켜진다
-    const lanterns = [...strings.querySelectorAll<HTMLElement>(".lantern")];
+    // 2) 편지가 하나씩 반짝이며 열린다
+    const lanterns = [...strings.querySelectorAll<HTMLElement>(".letter:not(.empty)")];
     for (const l of lanterns) {
       l.classList.add("lit", "pop");
       await wait(Math.max(90, 900 / lanterns.length));
     }
     await wait(500);
+    // 해 속으로 들어갔던 캐릭터가 제자리로 돌아온다
+    await comeBack?.();
     // 3) 내 소원이 모두의 소원으로 올라간다
     //    (캐릭터 위 팻말 그 자체가 날아간다. 복사본을 만들지 않는다)
     sign.classList.add("flying");
@@ -439,8 +544,6 @@ export function showHill(
     } catch {
       ok = false;
     }
-    pano.style.transition = "";
-    night.style.transition = "";
     el.classList.remove("rising");
     top.classList.remove("fade");
     busy = false;
@@ -452,18 +555,70 @@ export function showHill(
       return;
     }
     renderAll();
-    toast("내 소원이 모두의 소원에 올라갔어요");
+    toast("편지가 모두 열렸어요");
     // 4) 받은 응원이 옆에 하나씩 열린다
     openMessages(true);
+  }
+
+  /**
+   * 캐릭터가 뒤돌아서 해 쪽(언덕 마루)으로 걸어가 해 속으로 사라진다.
+   * 뒷모습 그림 2장을 번갈아 보여 걷는 것처럼 하고, 멀어질수록 작아진다.
+   * 돌아오는 함수를 돌려준다. 뒷모습 그림이 없으면 null
+   */
+  async function walkToSun(): Promise<(() => Promise<void>) | null> {
+    const backs = backUrls(hill.character);
+    const img = figure.querySelector("img");
+    if (!backs || !img) return null;
+    const front = img.src;
+    await Promise.all(backs.map((u) => new Promise((r) => {
+      const p = new Image();
+      p.onload = p.onerror = r;
+      p.src = u;
+    })));
+    stage.classList.add("walking");
+    img.src = backs[0]; // 돌아서기
+    await wait(400);
+    const fr = figure.getBoundingClientRect();
+    const sr = scene.getBoundingClientRect();
+    // 해 바로 아래 언덕 마루(그림 높이의 약 53%)에 발이 닿게
+    const dx = sr.left + sr.width * 0.5 - (fr.left + fr.width / 2);
+    const dy = sr.top + sr.height * 0.53 - fr.bottom;
+    let f = 0;
+    const timer = setInterval(() => (img.src = backs[++f % 2]), 260);
+    figure.classList.add("stepping");
+    const walk = figure.animate(
+      [{ transform: "translate(0, 0) scale(1)" }, { transform: `translate(${dx}px, ${dy}px) scale(0.3)` }],
+      { duration: 3400, easing: "cubic-bezier(.3,0,.45,1)", fill: "forwards" },
+    );
+    await walk.finished;
+    clearInterval(timer);
+    figure.classList.remove("stepping");
+    const fade = figure.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 700, fill: "forwards" });
+    await fade.finished;
+    return async () => {
+      walk.cancel();
+      fade.cancel();
+      img.src = front;
+      stage.classList.remove("walking");
+      await figure.animate(
+        [
+          { opacity: 0, transform: "translateY(12px) scale(0.85)" },
+          { opacity: 1, transform: "translateY(0) scale(1)" },
+        ],
+        { duration: 500, easing: "ease-out" },
+      ).finished;
+    };
   }
 
   async function addFake(): Promise<void> {
     if (!a.fakeCheer) return;
     const before = canSeeSunrise(hill);
+    const was = letterCount(hill);
     hill = await a.fakeCheer();
     const last = visibleCheers(hill).at(-1);
     renderAll(last?.id);
     if (!before && canSeeSunrise(hill)) setTimeout(notifyGoal, 700);
+    else celebrate(was);
   }
 
   function openCheerForm(): void {
@@ -477,35 +632,35 @@ export function showHill(
       if (!rm.ok) return void (msg.error.textContent = rm.reason);
       sending = true;
       sendBtn.disabled = true;
-      sendBtn.textContent = "다는 중…";
+      sendBtn.textContent = "보내는 중…";
       try {
         hill = await a.cheer(nick.input.value.trim(), msg.input.value.trim());
       } catch (e) {
-        msg.error.textContent = (e as Error).message || "응원을 달지 못했어요. 잠시 후 다시 시도해 주세요";
+        msg.error.textContent = (e as Error).message || "편지를 보내지 못했어요. 잠시 후 다시 시도해 주세요";
         sending = false;
         sendBtn.disabled = false;
-        sendBtn.textContent = "등불 달기";
+        sendBtn.textContent = "편지 보내기";
         return;
       }
       close();
       const mine = hill.cheers.find((c) => c.fromKey === opts.myKey);
       renderAll(mine?.id);
-      // 등불이 걸리는 모습을 잠깐 보여 준 뒤 완료 카드 (다음에 할 일까지 함께)
+      // 편지가 걸리는 모습을 잠깐 보여 준 뒤 완료 카드 (다음에 할 일까지 함께)
       setTimeout(() => showCheered(nick.input.value.trim()), 1300);
     };
     const nick = inputField({ value: opts.myNickname, max: NICKNAME_MAX, placeholder: "내 닉네임", enterKeyHint: "next", onEnter: () => msg.input.focus() });
     const msg = inputField({ value: "", max: CHEER_MAX, placeholder: "예: 너라면 꼭 이룰 거야!", enterKeyHint: "done", onEnter: click(() => void submit()) });
-    const sendBtn = h("button", { class: "btn", textContent: "등불 달기", onclick: click(() => void submit()) });
-    const face = h("span", { class: "char-still small" }, charSprite(hill.character, 44));
+    const sendBtn = h("button", { class: "btn", textContent: "편지 보내기", onclick: click(() => void submit()) });
+    const face = h("span", { class: "char-still small" }, charImg(hill.character, 44));
     const el2 = h(
       "section",
       { class: "screen dim" },
       h(
         "div",
-        { class: "panel" },
+        { class: "panel light" },
         h("div", { class: "form-wish" }, face, h("span", { textContent: hill.wish })),
-        h("p", { class: "result-title", textContent: `${hill.nickname}님에게 응원 남기기` }),
-        h("p", { class: "sub", textContent: hill.sunriseSeenAt ? "응원은 등불에 담겨 바로 전해져요" : "응원은 등불에 담겨, 해가 뜨면 열려요" }),
+        h("p", { class: "result-title", textContent: `${hill.nickname}님에게 응원 편지 쓰기` }),
+        h("p", { class: "sub", textContent: whenOpens(hill) }),
         nick.wrap,
         nick.error,
         msg.wrap,
@@ -526,29 +681,29 @@ export function showHill(
   /** 친구가 처음 들어왔을 때: 이 언덕이 뭔지, 왜 응원하면 좋은지 */
   function showIntro(): void {
     let close = () => {};
-    const left = Math.max(0, hill.goal - visibleCheers(hill).length);
+    const n = letterCount(hill);
     const how = hill.sunriseSeenAt
-      ? "이미 해가 뜬 언덕이에요. 응원을 달면 바로 전해져요"
-      : left > 0
-        ? `응원 등불 ${hill.goal}개가 모이면 해가 떠요. 지금 ${left}개 남았어요`
-        : "응원이 다 모였어요! 응원을 더 달아도 좋아요";
+      ? "이미 해가 뜬 우체통이에요. 편지를 보내면 바로 전해져요"
+      : n > 0
+        ? `지금까지 응원 편지 ${n}통이 모였어요. 편지는 몇 통이든 보낼 수 있어요`
+        : "아직 편지가 없어요. 첫 응원 편지를 보내 주세요";
     const ch = getCharacter(hill.character);
     const el2 = h(
       "section",
       { class: "screen dim" },
       h(
         "div",
-        { class: "panel intro-card" },
-        h("span", { class: "char-still" }, charSprite(hill.character, 72)),
+        { class: "panel light intro-card" },
+        h("span", { class: "char-still" }, charImg(hill.character, 96)),
         h("p", { class: "intro-who", textContent: `${hill.nickname}님이 새해 소원을 빌었어요` }),
         h("p", { class: "detail-wish", textContent: `“${hill.wish}”` }),
         h("p", { class: "notice", textContent: `${ch.name} · ${ch.meaning}` }),
         h("p", { class: "sub", textContent: how }),
-        h("p", { class: "intro-secret", textContent: "응원 메시지는 해가 뜰 때까지 비밀로 간직돼요" }),
+        hill.sunriseSeenAt ? null : h("p", { class: "intro-secret", textContent: whenOpens(hill) }),
         h(
           "div",
           { class: "actions col" },
-          h("button", { class: "btn", textContent: "응원 등불 달아 주기", onclick: click(() => (close(), openCheerForm())) }),
+          h("button", { class: "btn", textContent: "응원 편지 써 주기", onclick: click(() => (close(), openCheerForm())) }),
           h("button", { class: "link-btn", textContent: "먼저 둘러볼게요", onclick: click(() => close()) }),
         ),
       ),
@@ -564,11 +719,11 @@ export function showHill(
     const delivered = !!hill.sunriseSeenAt;
     const next = opts.hasMine
       ? [
-          h("p", { class: "sub", textContent: "내 언덕에도 응원이 모이고 있을지 몰라요" }),
+          h("p", { class: "sub", textContent: "내 우체통에도 편지가 모이고 있을지 몰라요" }),
           h(
             "div",
             { class: "actions col" },
-            h("button", { class: "btn", textContent: "내 언덕 보러 가기", onclick: click(() => (close(), a.makeMine())) }),
+            h("button", { class: "btn", textContent: "내 우체통 보러 가기", onclick: click(() => (close(), a.makeMine())) }),
             h("button", { class: "link-btn", textContent: "닫기", onclick: click(() => close()) }),
           ),
         ]
@@ -579,15 +734,15 @@ export function showHill(
             h(
               "div",
               { class: "invite-chars" },
-              ...(["yangyang", "beom", "bokbok", "dal"] as const).map((id) => h("span", { class: "char-still" }, charSprite(id, 44))),
+              ...SELECTABLE.map((c) => h("span", { class: "char-still" }, charImg(c.id, 52))),
             ),
             h("p", { class: "invite-title", textContent: "나도 소원 빌어 볼까요?" }),
-            h("p", { class: "sub", textContent: "내 언덕을 만들고 친구들에게 응원을 받아 보세요. 응원이 모이면 내 언덕에도 해가 떠요" }),
+            h("p", { class: "sub", textContent: "내 우체통을 만들고 친구들에게 응원 편지를 받아 보세요. 1월 1일 0시에 한꺼번에 열려요" }),
           ),
           h(
             "div",
             { class: "actions col" },
-            h("button", { class: "btn", textContent: "나도 언덕 만들기", onclick: click(() => (close(), a.makeMine())) }),
+            h("button", { class: "btn", textContent: "나도 우체통 만들기", onclick: click(() => (close(), a.makeMine())) }),
             h("button", { class: "link-btn", textContent: "다음에 할게요", onclick: click(() => close()) }),
           ),
         ];
@@ -596,14 +751,14 @@ export function showHill(
       { class: "screen dim" },
       h(
         "div",
-        { class: "panel intro-card" },
-        h("img", { class: "done-lantern", src: "./assets/cheer_lantern.webp", alt: "" }),
-        h("p", { class: "result-title", textContent: "응원 등불을 달았어요" }),
+        { class: "panel light intro-card" },
+        h("img", { class: "done-lantern", src: "./assets/letters/pink.webp", alt: "" }),
+        h("p", { class: "result-title", textContent: "응원 편지를 보냈어요" }),
         h("p", {
           class: "sub",
           textContent: delivered
             ? `${nickname}님의 응원이 ${hill.nickname}님에게 바로 전해졌어요`
-            : `${nickname}님의 응원은 비밀로 간직했다가, 해가 뜨면 ${hill.nickname}님에게 열려요`,
+            : `${nickname}님의 응원은 비밀로 간직했다가, ${isNewYear() ? "해돋이 때" : "1월 1일 0시에"} ${hill.nickname}님에게 열려요`,
         }),
         ...next,
       ),
@@ -626,11 +781,13 @@ export function showHill(
     update(next) {
       if (busy) return;
       const before = visibleCheers(hill).map((c) => c.id);
+      const wasCount = letterCount(hill);
       const wasReady = canSeeSunrise(hill);
       hill = next;
       const added = visibleCheers(hill).find((c) => !before.includes(c.id));
       renderAll(added?.id);
       if (owner && !wasReady && canSeeSunrise(hill)) setTimeout(notifyGoal, 700);
+      else if (owner) celebrate(wasCount);
     },
   };
 }
