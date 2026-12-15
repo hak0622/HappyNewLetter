@@ -1,4 +1,4 @@
-import { getCharacter, sheetUrl, type CharacterId } from "../data/characters";
+import { cardUrl, getCharacter, sheetUrl, type CharacterId } from "../data/characters";
 
 export function $(selector: string): HTMLElement {
   const el = document.querySelector<HTMLElement>(selector);
@@ -30,6 +30,15 @@ export function charSprite(id: CharacterId, sizePx: number): HTMLSpanElement {
   el.style.setProperty("--s", `${s}px`);
   el.style.backgroundImage = `url(${sheetUrl(id, 128)})`;
   return el;
+}
+
+/** 편지 컨셉 점토 캐릭터 그림. 복복이(두꺼비)는 점토 그림이 없어서 예전 픽셀 캐릭터로 보여 준다 */
+export function charImg(id: CharacterId, sizePx: number): HTMLElement {
+  if (id === "bokbok") return charSprite(id, sizePx * 0.8);
+  const img = h("img", { class: "char-img", src: cardUrl(id), alt: "", draggable: false });
+  img.style.width = `${sizePx}px`;
+  img.style.height = `${sizePx}px`;
+  return img;
 }
 
 let toastTimer: number | undefined;

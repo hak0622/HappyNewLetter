@@ -6,27 +6,34 @@
       name="viewport"
       content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#1b1f4a" />
+    <meta name="theme-color" content="#8f8ad6" />
     <title>해맞이 소원</title>
-    <link rel="preload" as="image" href="./assets/bg_far_panorama.webp" />
+    <link rel="preload" as="image" href="./assets/letters/mailbox.webp" />
+    <link rel="preload" as="font" type="font/woff2" href="./assets/fonts/jua.woff2" crossorigin />
     <style>
-      /* 앱 코드가 뜨기 전부터 보이는 로딩 화면 (서버 연결까지 1~2초) */
-      html, body { margin: 0; background: #1b1f4a; }
+      /* 앱 코드가 뜨기 전부터 보이는 로딩 화면 (서버 연결까지 1~2초): 하늘색 그라데이션 위에서 우체통이 흔들흔들 */
+      html, body { margin: 0; background: #8f8ad6; }
       #boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
-        color: #f3eedd; font: 600 15px/1.4 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", sans-serif; }
-      #boot .boot-lantern { width: 30px; height: 94px; background: url(./assets/cheer_lantern.webp) center / contain no-repeat;
-        filter: drop-shadow(0 0 14px rgba(255, 196, 110, 0.85)); animation: boot-sway 2.4s ease-in-out infinite; transform-origin: 50% 0; }
+        background: linear-gradient(180deg, #8f8ad6 0%, #c9a9d6 55%, #f6d3c4 100%);
+        color: #4b3f6b; font: 16px/1.4 "Jua", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", sans-serif; }
+      #boot .boot-post { width: 120px; height: 120px; background: url(./assets/letters/mailbox.webp) center / contain no-repeat;
+        filter: drop-shadow(0 8px 10px rgba(90, 70, 110, 0.25)); transform-origin: 50% 100%; animation: post-wobble 1.4s ease-in-out infinite; }
+      #boot .boot-shadow { width: 70px; height: 10px; margin-top: -22px; border-radius: 50%; background: rgba(90, 70, 110, 0.18); }
+      #boot .boot-label { padding: 7px 16px; border-radius: 18px; background: #fff; box-shadow: 0 4px 12px rgba(90, 70, 110, 0.18); }
       #boot .boot-dots::after { content: ""; animation: boot-dots 1.2s steps(4) infinite; }
-      @keyframes boot-sway { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+      @keyframes post-wobble { 0%, 100% { transform: rotate(0) scale(1); } 20% { transform: rotate(-6deg); } 40% { transform: rotate(5deg); }
+        60% { transform: rotate(-3deg); } 80% { transform: rotate(0) scale(1.04, 0.96); } }
       @keyframes boot-dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+      @media (prefers-reduced-motion: reduce) { #boot .boot-post, #boot .boot-dots::after { animation: none; } }
     </style>
   </head>
   <body>
     <div id="app">
       <div id="screens">
         <div id="boot" role="status">
-          <div class="boot-lantern"></div>
-          <div><span id="boot-text">해돋이 언덕으로 가는 중</span><span class="boot-dots"></span></div>
+          <div class="boot-post"></div>
+          <div class="boot-shadow"></div>
+          <div class="boot-label"><span id="boot-text">우체통으로 가는 중</span><span class="boot-dots"></span></div>
         </div>
       </div>
     </div>
