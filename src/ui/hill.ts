@@ -7,11 +7,13 @@ import {
   isNewYear,
   letterCount,
   isOpened,
+  OPEN_AT,
   RECENT_CHEERS,
   visibleCheers,
   type Cheer,
   type Hill,
 } from "../services/hills";
+import { platform } from "../platform";
 import { isPopular } from "../services/sameWish";
 import { charImg, h, toast } from "./dom";
 import { click, confirmDialog, inputField, mountBase, pushOverlay } from "./screens";
@@ -24,6 +26,8 @@ import { click, confirmDialog, inputField, mountBase, pushOverlay } from "./scre
 
 export interface HillViewActions {
   share(): void;
+  /** 편지가 열린 뒤 고마운 친구들에게 인사하기 (공유) */
+  thank(): void;
   toSky(): void;
   newWish(): void;
   makeMine(): void;
@@ -108,7 +112,14 @@ export function showHill(
   const strings = h("div", { class: "strings" });
   const sign = h("div", { class: "wish-sign" });
   const figure = h("div", { class: "figure" }, charImg(hill.character, 132));
-  const mailbox = h("img", { class: "mailbox", src: "./assets/letters/mailbox.webp", alt: "", draggable: false });
+  // 우체통: 주인에게는 받은 편지 수를 딱지로 보여 주고, 누르면 보낸 사람(열린 뒤엔 편지) 목록이 열린다
+  const mailBadge = h("span", { class: "mail-badge" });
+  const mailbox = h(
+    "button",
+    { class: "mailbox", type: "button", onclick: click(() => void openMessages(false)) },
+    h("img", { src: "./assets/letters/mailbox.webp", alt: "", draggable: false }),
+    mailBadge,
+  );
   const stage = h("div", { class: "hill-stage" }, h("div", { class: "who" }, sign, figure), mailbox);
 
   const count = h("b");
@@ -142,6 +153,12 @@ export function showHill(
     (top.querySelector(".owner-name") as HTMLElement).textContent = owner ? "내 해돋이 우체통" : `${hill.nickname}님의 해돋이 우체통`;
     const opened = !!hill.sunriseSeenAt;
     count.textContent = `${n}통`;
+    const canOpenBox = owner && n > 0;
+    mailbox.disabled = !canOpenBox;
+    mailbox.classList.toggle("has-mail", canOpenBox);
+    mailBadge.hidden = !canOpenBox;
+    mailBadge.textContent = n > 99 ? "99+" : String(n);
+    mailbox.setAttribute("aria-label", canOpenBox ? `받은 편지 ${n}통 보기` : "우체통");
     if (opened) subline.textContent = owner ? "해가 떴어요! 새로 오는 편지는 바로 열려요" : "해가 뜬 우체통이에요. 편지는 바로 전해져요";
     else if (canSeeSunrise(hill)) subline.textContent = owner ? "새해가 밝았어요! 해돋이를 보러 가요" : "새해가 밝았어요! 곧 편지가 열려요";
     else if (isNewYear()) subline.textContent = owner ? "첫 편지가 오면 해가 떠요" : "첫 편지를 보내 주면 해가 떠요";
@@ -225,7 +242,7 @@ export function showHill(
           tag.style.width = `${lw}px`;
           tag.style.height = `${lh}px`;
           tag.setAttribute("aria-label", `편지 ${more}통 더 보기`);
-          tag.onclick = () => openMessages(false);
+          tag.onclick = () => void openMessages(false);
           strings.append(tag);
           continue;
         }
@@ -265,12 +282,10 @@ export function showHill(
         bottom.append(ctaRow(btn("해돋이 보러 가기", () => void playSunrise(), "btn sunrise-btn")));
         row.append(btn("편지 더 받기", a.share, "link-btn"));
       } else if (hill.sunriseSeenAt) {
-        bottom.append(ctaRow(btn(`받은 편지 보기 (${letterCount(hill)})`, () => openMessages(false))));
+        bottom.append(ctaRow(btn(`받은 편지 보기 (${letterCount(hill)})`, () => void openMessages(false))));
         row.append(btn("편지 더 받기", a.share, "link-btn"), h("span", { class: "dot", ariaHidden: "true", textContent: "·" }), btn("새 소원 빌기", a.newWish, "link-btn"));
       } else {
-        bottom.append(ctaRow(btn("응원 편지 부탁하기", a.share)));
-        const n = letterCount(hill);
-        if (n > 0) row.append(btn(`받은 편지 ${n}통 · 보낸 사람 보기`, () => openMessages(false), "link-btn"));
+        bottom.append(ctaRow(btn("친구에게 응원받기", a.share)));
       }
       if (row.childElementCount) bottom.append(row);
       if (opts.dev && a.fakeCheer) {
@@ -436,51 +451,168 @@ export function showHill(
    * 받은 응원 목록 (오른쪽에서 열리는 패널). stagger면 하나씩 나타난다.
    * 서버는 최근 편지만 보내 주므로, 더 있으면 패널을 먼저 열고 나머지를 불러와 채운다
    */
-  function openMessages(stagger: boolean): void {
+  /** 받은 편지함: 우체통을 누르면 편지 봉투가 격자로 펼쳐진다. 열리기 전에는 보낸 사람만, 열린 뒤에는 눌러서 읽는다 */
+  /** 받은 편지함 기록: 마지막으로 연 시각(NEW 표시)과 읽은 편지. 토스 저장소에 둔다 (이 폰에만) */
+  type MailMemo = { seenAt: number; read: string[] };
+  let memo: MailMemo | null = null;
+  const memoKey = `letters:${hill.id}`;
+  async function loadMemo(): Promise<MailMemo> {
+    if (memo) return memo;
+    try {
+      const raw = await platform.storage.get(memoKey);
+      memo = raw ? (JSON.parse(raw) as MailMemo) : { seenAt: -1, read: [] };
+    } catch {
+      memo = { seenAt: -1, read: [] };
+    }
+    return memo;
+  }
+  const saveMemo = () => void platform.storage.set(memoKey, JSON.stringify(memo)).catch(() => {});
+
+  /** 받은 편지함: 우체통을 누르면 편지 봉투가 격자로 펼쳐진다. 열리기 전에는 보낸 사람만, 열린 뒤에는 눌러서 읽는다 */
+  async function openMessages(stagger: boolean): Promise<void> {
     let close = () => {};
-    const list = h("ul", { class: "msg-list" });
     const locked = !isOpened(hill);
-    const fill = (cheers: Cheer[]) => {
-      list.replaceChildren(
-        ...cheers.map((c, i) => {
-          const li = h(
-            "li",
-            { class: locked ? "locked" : "" },
-            h("b", { textContent: c.nickname }),
-            h("span", { textContent: locked ? "🔒 1월 1일 0시에 열려요" : c.message }),
-          );
-          li.onclick = () => (locked ? onLetterTap(c) : showCheerDetail(c));
-          // 앞의 몇 통만 하나씩 나타나게 (편지가 많아도 오래 기다리지 않게)
-          if (stagger) li.style.animationDelay = `${0.3 + Math.min(i, 12) * 0.3}s`;
-          return li;
-        }),
+    const m = await loadMemo();
+    const seenAt = m.seenAt;
+    const read = new Set(m.read);
+    const readCount = h("b", { class: "mail-read" });
+    let shown: Cheer[] = [];
+    const updateRead = () => {
+      readCount.textContent = `${shown.filter((c) => read.has(c.id)).length}/${shown.length} 읽음`;
+    };
+    const grid = h("div", { class: "mail-grid" });
+    /** 봉투는 30개씩 그린다 (편지가 많아도 처음 열 때 가볍게). 아래로 내리면 더 붙인다 */
+    const PAGE = 30;
+    let ordered: Cheer[] = [];
+    let drawn = 0;
+    const card = (c: Cheer, i: number) => {
+      const color = letterColor(c.id);
+      const el = h(
+        "button",
+        { class: `mail-card ${color}`, type: "button" },
+        // 봉투 묶음은 따로 감싸서 살랑살랑 흔든다 (카드 자체는 나타나는 효과만)
+        h(
+          "span",
+          { class: "env" },
+          h("span", { class: "tape" }),
+          h("img", { class: "envelope", src: `./assets/letters/${color}.webp`, alt: "", draggable: false }),
+          h("span", { class: "from" }, "From. ", h("b", { textContent: c.nickname })),
+          !locked && !read.has(c.id)
+            ? h("span", { class: "new open-tag", textContent: "열어보기" })
+            : locked && seenAt >= 0 && c.createdAt > seenAt
+              ? h("span", { class: "new", textContent: "NEW" })
+              : null,
+        ),
       );
+      el.setAttribute("aria-label", locked ? `${c.nickname}님의 편지 (1월 1일 0시에 열려요)` : `${c.nickname}님의 편지 읽기`);
+      el.style.setProperty("--tilt", `${(Math.sin(i * 7.31 + c.nickname.length) * 3).toFixed(1)}deg`);
+      el.style.setProperty("--sway-delay", `${-((i * 0.73) % 3.6).toFixed(2)}s`);
+      el.onclick = click(() => {
+        if (locked) return onLetterTap(c);
+        if (!read.has(c.id)) {
+          read.add(c.id);
+          el.querySelector(".open-tag")?.remove();
+          updateRead();
+          m.read = [...read];
+          saveMemo();
+        }
+        showCheerDetail(c);
+      });
+      // 앞의 몇 통만 하나씩 나타나게 (편지가 많아도 오래 기다리지 않게)
+      if (stagger && i < 12) el.style.animationDelay = `${0.1 + i * 0.08}s`;
+      return el;
+    };
+    const next = h(
+      "button",
+      { class: "mail-card next", type: "button", onclick: click(a.share) },
+      h("span", { class: "slot", textContent: "+" }),
+      h("span", { class: "next-label", textContent: "다음은 누구?" }),
+    );
+    next.setAttribute("aria-label", "친구에게 응원 편지 부탁하기");
+    const drawMore = () => {
+      const part = ordered.slice(drawn, drawn + PAGE);
+      next.remove();
+      grid.append(...part.map((c, j) => card(c, drawn + j)));
+      drawn += part.length;
+      // 다음 편지 자리는 열리기 전, 다 그린 뒤 맨 끝에만
+      if (locked && drawn >= ordered.length) grid.append(next);
+    };
+    grid.addEventListener(
+      "scroll",
+      () => {
+        if (drawn < ordered.length && grid.scrollHeight - grid.clientHeight - grid.scrollTop < 200) drawMore();
+      },
+      { passive: true },
+    );
+    const fill = (cheers: Cheer[]) => {
+      shown = cheers;
+      // 최근 편지가 앞에
+      ordered = [...cheers].reverse();
+      drawn = 0;
+      grid.replaceChildren();
+      drawMore();
+      updateRead();
     };
     fill(visibleCheers(hill));
+    m.seenAt = Date.now();
+    saveMemo();
     const total = letterCount(hill);
-    const panel = h(
-      "aside",
-      { class: "msg-panel" },
+    const timerB = h("b", { class: "mail-timer" });
+    const tick = () => {
+      if (!room.isConnected) return clearInterval(iv);
+      timerB.textContent = countdown().replace(" · ", " ");
+    };
+    // 열린 날짜: 새해에 연 우체통은 2027.01.01 00:00, 예전에 목표를 채워 먼저 연 우체통은 그 시각
+    const openedAt = hill.sunriseSeenAt && hill.sunriseSeenAt < OPEN_AT ? hill.sunriseSeenAt : OPEN_AT;
+    const headText = locked
+      ? h(
+          "div",
+          {},
+          h("h2", {}, "받은 편지 ", h("em", { textContent: String(total) }), "통"),
+          h("p", { textContent: "친구들이 한 해를 마무리하며 보낸 편지예요" }),
+          h("p", { class: "mail-when" }, isNewYear() ? "해돋이를 보면 열려요" : "1월 1일 0시에 한꺼번에 열려요 · ", isNewYear() ? null : timerB),
+        )
+      : h(
+          "div",
+          {},
+          h("p", { class: "mail-date", textContent: formatDate(openedAt) }),
+          h("h2", {}, "편지 ", h("em", { textContent: String(total) }), "통이 열렸어요!"),
+          h("p", {}, "새해 복 많이 받아요. 봉투를 눌러 편지를 꺼내 보세요 · ", readCount),
+        );
+    const room = h(
+      "section",
+      { class: `screen mailroom${locked ? "" : " opened"}` },
+      h(
+        "header",
+        { class: "mail-head" },
+        headText,
+        h("button", { class: "mail-close", type: "button", textContent: "✕", ariaLabel: "닫기", onclick: click(() => close()) }),
+      ),
+      grid,
       h(
         "div",
-        { class: "msg-head" },
-        h("b", { textContent: locked ? `편지 보낸 친구 ${total}명` : `받은 편지 ${total}통` }),
-        h("button", { class: "icon-btn", type: "button", textContent: "✕", ariaLabel: "닫기", onclick: click(() => close()) }),
+        { class: "mail-foot" },
+        locked
+          ? h("button", { class: "btn", type: "button", textContent: "응원 편지 부탁하기", onclick: click(a.share) })
+          : h("button", { class: "btn", type: "button", textContent: "고마운 친구들에게 인사하기", onclick: click(a.thank) }),
       ),
-      list,
     );
-    const el2 = h("section", { class: "screen side" }, panel);
-    el2.addEventListener("click", (e) => e.target === el2 && close());
-    el2.addEventListener("overlay:dismiss", () => close());
-    close = pushOverlay(el2);
+    room.addEventListener("overlay:dismiss", () => close());
+    close = pushOverlay(room);
+    // 처음 열어 볼 때(해돋이 직후, 아직 한 통도 안 읽었을 때)는 꽃가루가 흩날린다
+    if (!locked && (stagger || read.size === 0)) confetti(room);
+    // 화면에 붙인 뒤에 시계를 돌린다 (떼어지면 스스로 멈춘다)
+    const iv = setInterval(tick, 1000);
+    tick();
     if (total > visibleCheers(hill).length) {
-      const more = h("li", { class: "msg-loading", textContent: "편지를 더 불러오고 있어요…" });
-      list.append(more);
+      const more = h("p", { class: "mail-loading", textContent: "편지를 더 불러오고 있어요…" });
+      grid.after(more);
       a.loadAll()
         .then((full) => {
-          if (!el2.isConnected) return;
+          if (!room.isConnected) return;
           stagger = false;
           fill(visibleCheers(full));
+          more.remove();
         })
         .catch(() => (more.textContent = "편지를 다 불러오지 못했어요. 잠시 후 다시 열어 주세요"));
     }
@@ -548,7 +680,7 @@ export function showHill(
     renderAll();
     toast("편지가 모두 열렸어요");
     // 4) 받은 응원이 옆에 하나씩 열린다
-    openMessages(true);
+    void openMessages(true);
   }
 
   /**
@@ -785,4 +917,32 @@ export function showHill(
 
 function wait(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+/** 2027.01.01 00:00 (한국 시간) */
+function formatDate(t: number): string {
+  const d = new Date(t + 9 * 3_600_000);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getUTCFullYear()}.${p(d.getUTCMonth() + 1)}.${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+}
+
+const CONFETTI_COLORS = ["#ffd66b", "#f4a3b4", "#8fb6e6", "#a8dbb4", "#c3a6e6", "#ffffff"];
+
+/** 위에서 꽃가루 조각이 천천히 흩날려 내려온다 (몇 초 뒤 저절로 사라진다) */
+function confetti(host: HTMLElement): void {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const layer = h("div", { class: "confetti", ariaHidden: "true" });
+  for (let i = 0; i < 46; i++) {
+    const p = h("i");
+    p.style.left = `${Math.random() * 100}%`;
+    p.style.background = CONFETTI_COLORS[i % CONFETTI_COLORS.length];
+    p.style.setProperty("--drift", `${(Math.random() - 0.5) * 120}px`);
+    p.style.setProperty("--spin", `${(Math.random() < 0.5 ? -1 : 1) * (360 + Math.random() * 540)}deg`);
+    p.style.animationDuration = `${3.2 + Math.random() * 2.6}s`;
+    p.style.animationDelay = `${Math.random() * 1.6}s`;
+    if (i % 3 === 0) p.style.borderRadius = "50%";
+    layer.append(p);
+  }
+  host.append(layer);
+  setTimeout(() => layer.remove(), 8000);
 }

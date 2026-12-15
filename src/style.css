@@ -937,67 +937,6 @@ button {
 }
 
 /* 받은 응원 목록 (오른쪽 패널) */
-.screen.side {
-  z-index: 38;
-  padding: 0;
-  justify-content: flex-end;
-  align-items: stretch;
-  background: rgba(8, 10, 30, 0.35);
-}
-
-.msg-panel {
-  width: 78%;
-  max-width: 360px;
-  height: 100%;
-  padding: calc(var(--sa-t) + 14px) 14px calc(var(--sa-b) + 14px);
-  display: flex;
-  flex-direction: column;
-  background: rgba(20, 18, 56, 0.94);
-  border-left: 2px solid rgba(255, 211, 107, 0.4);
-  animation: slide-in 0.35s ease;
-}
-
-.msg-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-  font-size: 16px;
-}
-
-.msg-list {
-  flex: 1;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.msg-list li {
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: rgba(255, 244, 220, 0.95);
-  color: #4a2e14;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  animation: msg-in 0.45s ease backwards;
-}
-
-.msg-list b {
-  font-size: 12px;
-  color: #b0582e;
-}
-
-.msg-list span {
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.4;
-  word-break: keep-all;
-}
 
 /* ---------- 모두의 소원 ---------- */
 
@@ -1284,19 +1223,6 @@ button {
   from {
     transform: translateY(-120%);
     opacity: 0;
-  }
-}
-
-@keyframes slide-in {
-  from {
-    transform: translateX(100%);
-  }
-}
-
-@keyframes msg-in {
-  from {
-    opacity: 0;
-    transform: translateX(30px);
   }
 }
 
@@ -1647,11 +1573,54 @@ button {
 }
 
 .hill .mailbox {
+  position: relative;
   width: 92px;
-  height: auto;
   margin-bottom: 2px;
+  margin-left: 24px;
+  transform: translateX(30px);
+  padding: 0;
+  border: none;
+  background: none;
   filter: drop-shadow(0 8px 6px rgba(90, 70, 110, 0.2));
   pointer-events: none;
+}
+
+.hill .mailbox img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* 편지가 온 주인 우체통만 누를 수 있다 */
+.hill .mailbox.has-mail {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.hill .mailbox.has-mail:active {
+  transform: translateX(30px) scale(0.95);
+}
+
+/* 받은 편지 수 딱지 (우체통 오른쪽 위) */
+.hill .mail-badge {
+  position: absolute;
+  top: -8px;
+  right: -10px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
+  border: 2px solid #fff;
+  border-radius: 15px;
+  background: #f0775a;
+  color: #fff;
+  font-size: 16px;
+  line-height: 26px;
+  text-align: center;
+  box-shadow: 0 0 0 3px rgba(240, 119, 90, 0.25), 0 3px 6px rgba(90, 70, 110, 0.3);
+}
+
+.hill .mail-badge[hidden] {
+  display: none;
 }
 
 /* 아래 버튼: 보조(모두의 소원)는 흰색, 주요 버튼은 우체통 빨간색 */
@@ -1730,38 +1699,11 @@ button {
   filter: drop-shadow(0 4px 6px rgba(90, 70, 110, 0.25));
 }
 
-/* 받은 편지 목록 패널 */
-.msg-panel {
-  background: rgba(255, 252, 248, 0.97);
-  border-left: none;
-  color: #2b2558;
-  box-shadow: -8px 0 24px rgba(90, 70, 110, 0.2);
-}
-
-.msg-list li {
-  background: #fff1ef;
-  color: #3a2f2a;
-}
-
-.msg-list b {
-  color: #c9463f;
-}
-
-.screen.side {
-  background: rgba(60, 50, 100, 0.25);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .letter,
   .hill .figure.cheer {
     animation: none;
   }
-}
-
-.msg-panel .icon-btn {
-  border: none;
-  background: #f1eaea;
-  color: #4b3f6b;
 }
 
 /* 해돋이 때 해 쪽으로 걸어가기: 말풍선은 잠깐 숨기고(우체통은 그대로), 걸음마다 통통 */
@@ -2177,10 +2119,6 @@ button {
   font-size: 15px;
   cursor: pointer;
 }
-.msg-list li.locked span {
-  font-size: 13px;
-  color: #9a7a5a;
-}
 .push-banner.milestone b {
   font-size: 15px;
 }
@@ -2231,4 +2169,453 @@ button {
     font-size: 15px;
     letter-spacing: 0;
   }
+}
+
+/* ===== 받은 편지함 (우체통을 누르면 편지 봉투가 격자로 펼쳐진다) ===== */
+.screen.mailroom {
+  z-index: 38;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  padding: calc(var(--sa-t) + 20px) calc(var(--sa-r) + 18px) calc(var(--sa-b) + 18px) calc(var(--sa-l) + 18px);
+  background: linear-gradient(180deg, rgba(43, 33, 92, 0.92) 0%, rgba(60, 46, 116, 0.74) 50%, rgba(74, 56, 128, 0.5) 100%);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  color: #fff;
+}
+
+.mail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 22px;
+}
+
+.mail-head h2 {
+  margin: 0 0 8px;
+  font-size: 30px;
+  font-weight: 400;
+  line-height: 1.2;
+}
+
+.mail-head h2 em {
+  font-style: normal;
+  color: #ffd66b;
+}
+
+.mail-head p {
+  margin: 2px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.86);
+  word-break: keep-all;
+}
+
+.mail-head .mail-timer {
+  font-weight: 400;
+  color: #ffd66b;
+  font-variant-numeric: tabular-nums;
+}
+
+.mail-close {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.mail-grid {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: start;
+  gap: 26px 8px;
+  padding: 14px 6px 16px;
+}
+
+.mail-card {
+  position: relative;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transform: rotate(var(--tilt, 0deg));
+  animation: mail-in 0.4s ease backwards;
+}
+
+.mail-card:active {
+  transform: rotate(var(--tilt, 0deg)) scale(0.95);
+}
+
+/* 봉투 묶음: 칸보다 조금 작게, 테이프에 매달린 듯 살랑살랑 */
+.mail-card .env {
+  position: relative;
+  display: block;
+  width: 80%;
+  margin: 0 auto;
+  transform-origin: 50% 0;
+  animation: mail-sway 3.6s ease-in-out infinite;
+  animation-delay: var(--sway-delay, 0s);
+}
+
+.mail-card .envelope {
+  display: block;
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 6px 8px rgba(20, 12, 50, 0.35));
+}
+
+/* 봉투 위에 붙인 마스킹테이프 (봉투 색에 맞춘 줄무늬) */
+.mail-card .tape {
+  position: absolute;
+  z-index: 1;
+  top: -7px;
+  left: 50%;
+  width: 46%;
+  height: 15px;
+  transform: translateX(-50%) rotate(-4deg);
+  border-radius: 2px;
+  opacity: 0.9;
+  background: repeating-linear-gradient(90deg, var(--tape) 0 5px, rgba(255, 255, 255, 0.55) 5px 9px);
+}
+
+.mail-card.green { --tape: #f2c35b; --ink: #3f7a4f; }
+.mail-card.blue { --tape: #f19aa8; --ink: #3f5f8f; }
+.mail-card.pink { --tape: #8fb6e6; --ink: #a8455c; }
+.mail-card.purple { --tape: #f2c35b; --ink: #6a4a9a; }
+.mail-card.yellow { --tape: #b79be6; --ink: #8a6216; }
+
+.mail-card .from {
+  position: absolute;
+  left: 9%;
+  right: 6%;
+  bottom: 13%;
+  overflow: hidden;
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  color: var(--ink);
+}
+
+.mail-card .from b {
+  font-weight: 400;
+  font-size: 12px;
+}
+
+.mail-card .new {
+  position: absolute;
+  z-index: 2;
+  top: -6px;
+  left: -6px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: #e0473f;
+  color: #fff;
+  font-size: 11px;
+  letter-spacing: 0.5px;
+  transform: rotate(-10deg);
+  box-shadow: 0 2px 4px rgba(20, 12, 50, 0.3);
+}
+
+/* 다음 편지 자리 */
+.mail-card.next {
+  transform: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.mail-card.next .slot {
+  width: 80%;
+  aspect-ratio: 200 / 142;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed rgba(255, 255, 255, 0.55);
+  border-radius: 12px;
+  font-size: 26px;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.mail-card.next .next-label {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.mail-loading {
+  margin: 0 0 10px;
+  text-align: center;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.mail-foot .btn {
+  width: 100%;
+  background: #d9463f;
+  color: #fff;
+}
+
+@keyframes mail-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) rotate(var(--tilt, 0deg)) scale(0.9);
+  }
+}
+
+@keyframes mail-sway {
+  0%,
+  100% {
+    transform: rotate(-2deg);
+  }
+  50% {
+    transform: rotate(2deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mail-card,
+  .mail-card .env {
+    animation: none;
+  }
+}
+
+/* 열린 뒤의 받은 편지함: 새벽빛 배경, 날짜, 읽음 수, "열어보기" 표시, 꽃가루 */
+.screen.mailroom.opened {
+  background: linear-gradient(180deg, rgba(92, 72, 160, 0.9) 0%, rgba(150, 110, 170, 0.62) 50%, rgba(255, 196, 170, 0.35) 100%);
+}
+
+.mail-head .mail-date {
+  margin: 0 0 4px;
+  font-size: 15px;
+  color: #ffd66b;
+  font-variant-numeric: tabular-nums;
+}
+
+.mail-head .mail-read {
+  font-weight: 400;
+  color: #ffd66b;
+}
+
+.mail-card .new.open-tag {
+  padding: 3px 8px;
+  font-size: 11px;
+  letter-spacing: 0;
+  background: #d9463f;
+}
+
+.confetti {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.confetti i {
+  position: absolute;
+  top: -16px;
+  width: 8px;
+  height: 12px;
+  border-radius: 2px;
+  opacity: 0;
+  animation: confetti-fall 4s ease-in forwards;
+}
+
+@keyframes confetti-fall {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) rotate(0deg);
+  }
+  8% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--drift, 0px), 105vh) rotate(var(--spin, 360deg));
+  }
+}
+
+/* ===== 소원 찾기 시트 (위에서 내려온다) ===== */
+.screen.search-screen {
+  z-index: 38;
+  padding: 0;
+  align-items: flex-start;
+  background: rgba(40, 30, 90, 0.35);
+}
+
+.search-sheet {
+  width: 100%;
+  max-height: 88%;
+  display: flex;
+  flex-direction: column;
+  padding: calc(var(--sa-t) + 14px) 16px 12px;
+  border-radius: 0 0 24px 24px;
+  background: #fbf8ff;
+  color: #2b2558;
+  box-shadow: 0 10px 30px rgba(40, 30, 90, 0.25);
+  animation: sheet-down 0.28s ease;
+}
+
+.search-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.search-top .wall-search {
+  flex: 1;
+  min-width: 0;
+  background: #fff;
+  border: 1.5px solid #e3dcf0;
+  box-shadow: none;
+}
+
+.search-close {
+  flex: none;
+  padding: 8px 2px;
+  border: none;
+  background: none;
+  color: #4b3f8a;
+  font: inherit;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.search-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 4px;
+}
+
+.search-chip {
+  padding: 7px 12px;
+  border: 1.5px solid #e3dcf0;
+  border-radius: 16px;
+  background: #fff;
+  color: #4b3f6b;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.search-chip.on {
+  border-color: #d9463f;
+  background: #d9463f;
+  color: #fff;
+}
+
+.search-summary {
+  margin: 10px 2px 6px;
+  font-size: 13px;
+  color: #6b6382;
+}
+
+/* 결과는 5~6줄 높이 안에서 스크롤한다 (한 줄 약 69px) */
+.search-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 380px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.search-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 4px;
+  border: none;
+  border-bottom: 1px solid #eee8f6;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.search-face {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #f1ebfb;
+  overflow: hidden;
+}
+
+.search-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.search-text b {
+  font-weight: 400;
+  font-size: 13px;
+  color: #c9463f;
+}
+
+.search-text b em {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #d9463f;
+  color: #fff;
+  font-style: normal;
+  font-size: 11px;
+}
+
+.search-text > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 16px;
+}
+
+.search-item small {
+  flex: none;
+  font-size: 13px;
+  color: #d9463f;
+}
+
+@keyframes sheet-down {
+  from {
+    transform: translateY(-100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search-sheet {
+    animation: none;
+  }
+}
+
+/* 팝업이 떠 있는 동안 뒤 화면은 멈춘다 (screens.ts syncBehind) */
+.behind,
+.behind * {
+  animation-play-state: paused !important;
 }

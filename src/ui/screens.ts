@@ -11,20 +11,31 @@ const root = () => $("#screens");
 let base: HTMLElement | null = null;
 const overlays: HTMLElement[] = [];
 
+/**
+ * 팝업이 떠 있는 동안 뒤 화면의 움직임(편지 흔들림 등)을 멈춘다.
+ * 팝업 뒤를 흐리게 하는 효과는 뒤가 움직이면 매번 다시 계산해서 폰에 부담이 크다
+ */
+function syncBehind(): void {
+  base?.classList.toggle("behind", overlays.length > 0);
+}
+
 export function mountBase(el: HTMLElement): void {
   base?.remove();
   document.getElementById("boot")?.remove();
   base = el;
   root().prepend(el);
+  syncBehind();
 }
 
 export function pushOverlay(el: HTMLElement): () => void {
   overlays.push(el);
   root().append(el);
+  syncBehind();
   return () => {
     el.remove();
     const i = overlays.indexOf(el);
     if (i >= 0) overlays.splice(i, 1);
+    syncBehind();
   };
 }
 
