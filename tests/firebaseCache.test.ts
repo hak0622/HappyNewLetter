@@ -183,4 +183,28 @@ describe("서버 읽기 캐시", () => {
     expect(got.cheers.map((x) => x.id)).not.toContain("c3");
   });
 
+  it("폰에 남은 예전 우체통이 먼저 떠도, 서버에서 지워졌으면 알린다", async () => {
+    subs.length = 0;
+    const a = make();
+    const seen: string[] = [];
+    let gone = 0;
+    a.watch("h", (h) => seen.push(h.id), () => gone++);
+    const hillSub = subs.find((x) => x.ref.kind === "doc" && x.ref.path === "hills/h")!;
+    const cheerSub = subs.find((x) => x.ref.kind === "query")!;
+    const mineSub = subs.find((x) => x.ref.kind === "doc" && x.ref.path === "me")!; // doc(cheers컬렉션, uid)
+    // 1) 폰에 남은 값으로 먼저 뜬다
+    hillSub.next({
+      id: "h",
+      exists: () => true,
+      metadata: { fromCache: true },
+      data: () => ({ ownerUid: "me", nickname: "n", character: "dal", wish: "w", goal: 0, createdAt: new Ts(1), cheerCount: 0, sunriseSeen: false }),
+    });
+    cheerSub.next({ docs: [], size: 0 });
+    mineSub.next({ id: "me", exists: () => false });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(seen).toEqual(["h"]);
+    // 2) 서버가 "없음(권한 없음)"이라고 답한다
+    hillSub.err({ code: "permission-denied" });
+    expect(gone).toBe(1);
+  });
 });

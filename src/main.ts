@@ -187,11 +187,35 @@ function openHill(hill: Hill, mode: "owner" | "friend", back?: () => void): void
   });
   // 친구가 응원을 달면 바로 반영 (Firebase는 실시간, 흉내 서버는 같은 브라우저의 다른 탭)
   const shown = view;
-  stopWatch = hills.watch(hill.id, (next) => {
-    if (view !== shown) return;
-    current = next;
-    shown.update(next);
-  });
+  stopWatch = hills.watch(
+    hill.id,
+    (next) => {
+      if (view !== shown) return;
+      current = next;
+      shown.update(next);
+    },
+    () => {
+      if (view === shown) void hillGone(hill.id);
+    },
+  );
+}
+
+/**
+ * 보고 있던 우체통이 서버에서 지워졌거나 숨겨졌을 때.
+ * 폰에 남은 예전 값으로 화면이 먼저 떴어도, 서버 답을 받으면 여기로 온다
+ */
+async function hillGone(hillId: string): Promise<void> {
+  stopWatch();
+  view = null;
+  if (prefs().myHillId === hillId) {
+    await updatePrefs({ myHillId: null });
+    toast("우체통이 없어졌어요. 새 우체통을 만들어 주세요", 3000);
+    if (!prefs().welcomed) goWelcome();
+    else goCharacter();
+    return;
+  }
+  stage = "notfound";
+  showNotFound(() => void makeMine());
 }
 
 /** thanks: 편지가 열린 뒤 고마운 친구들에게 인사 (답장 대신 링크와 감사 인사를 보낸다) */
@@ -360,6 +384,8 @@ async function goHome(): Promise<void> {
   renewing = false;
   const mineId = prefs().myHillId;
   const mine = mineId ? await withLoading("내 우체통으로 가는 중", () => hills.get(mineId)) : null;
+  // 서버에서 지워진 우체통이면 다음부터 찾지 않는다 (인터넷 문제면 get이 오류를 내서 여기 오지 않는다)
+  if (mineId && !mine) await updatePrefs({ myHillId: null });
   const own = mine ? await asMine(mine) : null;
   if (own && own.ownerKey === myKey) {
     void hills.ensureKey(own.id); // 열쇠 기능 전에 만든 언덕이면 지금 열쇠를 만들어 둔다

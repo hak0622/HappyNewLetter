@@ -103,6 +103,8 @@ interface Live {
   /** undefined: 아직 모름, null: 없는 언덕 */
   hill?: Hill | null;
   listeners: Set<(hill: Hill) => void>;
+  /** 우체통이 서버에서 지워졌거나 숨겨졌을 때 */
+  gone: Set<() => void>;
   waiters: { resolve: (h: Hill | null) => void; reject: (e: unknown) => void }[];
   seq: number;
   stop: () => void;
@@ -224,6 +226,7 @@ export class FirebaseHillStore implements HillStore {
     live.hill = hill;
     for (const w of live.waiters.splice(0)) w.resolve(hill);
     if (hill) for (const cb of live.listeners) cb(hill);
+    else for (const g of [...live.gone]) g();
     return hill;
   }
 
@@ -238,7 +241,11 @@ export class FirebaseHillStore implements HillStore {
   private fail(hillId: string, live: Live, e: unknown): void {
     // 없는 언덕이나 숨긴 언덕은 규칙에서 막혀 permission-denied가 온다
     for (const w of live.waiters.splice(0)) (isDenied(e) ? w.resolve(null) : w.reject(e));
+    // 기기에 남은 예전 값으로 화면을 이미 띄웠어도, 서버에서 지워졌으면 알린다
+    const gone = isDenied(e) ? [...live.gone] : [];
     this.close(hillId);
+    live.hill = null;
+    for (const g of gone) g();
   }
 
   /** 아무도 안 보고 있으면 잠깐 뒤에 구독을 끊는다 */
@@ -255,7 +262,7 @@ export class FirebaseHillStore implements HillStore {
       clearTimeout(found.timer);
       return found;
     }
-    const live: Live = { listeners: new Set(), waiters: [], seq: 0, stop: () => {} };
+    const live: Live = { listeners: new Set(), gone: new Set(), waiters: [], seq: 0, stop: () => {} };
     this.live.set(hillId, live);
     const update = () => void this.refresh(live).catch((e) => this.fail(hillId, live, e));
     const off1 = onSnapshot(
@@ -314,14 +321,17 @@ export class FirebaseHillStore implements HillStore {
     }
   }
 
-  watch(hillId: string, cb: (hill: Hill) => void): () => void {
+  watch(hillId: string, cb: (hill: Hill) => void, onGone?: () => void): () => void {
     const live = this.open(hillId);
     live.listeners.add(cb);
+    if (onGone) live.gone.add(onGone);
+    if (onGone && live.hill === null) queueMicrotask(() => live.gone.has(onGone) && onGone());
     // 이미 구독 중이던 언덕이면 새 변경을 기다리지 않고 지금 값을 바로 준다
     const known = live.hill;
     if (known) queueMicrotask(() => live.listeners.has(cb) && cb(known));
     return () => {
       live.listeners.delete(cb);
+      if (onGone) live.gone.delete(onGone);
       this.release(hillId);
     };
   }

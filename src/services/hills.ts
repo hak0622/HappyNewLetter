@@ -273,12 +273,13 @@ export class LocalHillStore implements HillStore {
     });
   }
 
-  watch(hillId: string, cb: (hill: Hill) => void): () => void {
+  watch(hillId: string, cb: (hill: Hill) => void, onGone?: () => void): () => void {
     // 다른 탭에서 바꾸면 storage 이벤트로 알 수 있다 (같은 브라우저 안에서만)
     const handler = async (e: StorageEvent) => {
       if (e.key && !e.key.endsWith(KEY)) return;
       const h = await this.get(hillId);
       if (h) cb(h);
+      else onGone?.();
     };
     window.addEventListener("storage", handler);
     return () => window.removeEventListener("storage", handler);
