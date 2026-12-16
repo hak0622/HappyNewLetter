@@ -139,6 +139,8 @@ function goWish(): void {
 let hillBack: (() => void) | null = null;
 
 function openHill(hill: Hill, mode: "owner" | "friend", back?: () => void): void {
+  // 안전장치: 주인 열쇠가 내 것이 아니면 어떤 길로 와도 친구 화면으로 연다
+  if (mode === "owner" && hill.ownerKey !== myKey) mode = "friend";
   renewing = false;
   stopWatch();
   current = hill;
@@ -154,8 +156,10 @@ function openHill(hill: Hill, mode: "owner" | "friend", back?: () => void): void
     actions: {
       share: () => void shareHill(hill),
       thank: () => void shareHill(hill, true),
-      // 모두의 소원에서 왔으면 그대로 돌아가고, 아니면 이 언덕으로 돌아올 수 있게 연다
-      toSky: () => (back ? back() : void goSky(() => openHill(current ?? hill, mode))),
+      // 모두의 소원에서 왔으면 그대로 돌아가고, 아니면 이 언덕으로 돌아올 수 있게 연다.
+      // current는 모두의 소원에서 다른 우체통을 열면 그 우체통으로 바뀌므로, 같은 우체통일 때만 최신 값으로 쓴다
+      // (아니면 남의 우체통이 "내 우체통"으로 열렸다)
+      toSky: () => (back ? back() : void goSky(() => openHill(current?.id === hill.id ? current : hill, mode))),
       newWish: () => {
         // 새 소원도 캐릭터부터 다시 고른다 (지금 캐릭터·닉네임이 미리 골라져 있다)
         renewing = true;
