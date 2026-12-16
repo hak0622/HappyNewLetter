@@ -356,10 +356,12 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
         })
       : null;
 
-  const visit =
-    !it.mine
-      ? h("button", { class: "link-btn", textContent: "우체통 보러 가기", onclick: click(() => (close(), actions.visit(it.hill))) })
-      : null;
+  // 내 소원도 우체통으로 갈 수 있게 둔다: 새 소원을 빈 뒤에도 예전 우체통의 편지를 여기서 다시 볼 수 있다
+  const visit = h("button", {
+    class: "link-btn",
+    textContent: it.mine ? "내 우체통 보러 가기" : "우체통 보러 가기",
+    onclick: click(() => (close(), actions.visit(it.hill))),
+  });
   const el = h(
     "section",
     { class: "screen dim" },
