@@ -72,15 +72,26 @@ export function inputField(opts: {
   placeholder: string;
   enterKeyHint: string;
   onEnter: () => void;
-}): { wrap: HTMLElement; input: HTMLInputElement; error: HTMLElement } {
-  const input = h("input", {
-    type: "text",
-    value: opts.value,
-    placeholder: opts.placeholder,
-    autocomplete: "off",
-    spellcheck: false,
-    enterKeyHint: opts.enterKeyHint,
-  });
+  /** 긴 글(응원 편지)용: 네 줄 높이 칸에서 줄이 넘어가며 보인다. 줄바꿈은 넣지 않는다 (편지지에 줄 맞춰 쓰므로) */
+  multiline?: boolean;
+}): { wrap: HTMLElement; input: HTMLInputElement | HTMLTextAreaElement; error: HTMLElement } {
+  const input: HTMLInputElement | HTMLTextAreaElement = opts.multiline
+    ? h("textarea", {
+        rows: 4,
+        value: opts.value,
+        placeholder: opts.placeholder,
+        autocomplete: "off",
+        spellcheck: false,
+        enterKeyHint: opts.enterKeyHint,
+      })
+    : h("input", {
+        type: "text",
+        value: opts.value,
+        placeholder: opts.placeholder,
+        autocomplete: "off",
+        spellcheck: false,
+        enterKeyHint: opts.enterKeyHint,
+      });
   const count = h("span", { class: "count", ariaHidden: "true" });
   const error = h("p", { class: "error", role: "alert" });
   const update = () => {
@@ -96,21 +107,22 @@ export function inputField(opts: {
   };
   // 글자 수를 넘으면 잘라 낸다. 한글 조합 중에 자르면 글자가 깨지므로 조합이 끝난 뒤에 자른다
   const clamp = () => {
-    // 브라우저가 글자 수 제한으로 이모지를 반으로 자르면 깨진 반쪽을 지운다
-    const cut = limitChars(input.value, opts.max).replace(/[\uD800-\uDBFF]$/, "");
+    // 브라우저가 글자 수 제한으로 이모지를 반으로 자르면 깨진 반쪽을 지운다. 붙여 넣은 줄바꿈은 띄어쓰기로
+    const cut = limitChars(input.value.replace(/[\r\n]+/g, " "), opts.max).replace(/[\uD800-\uDBFF]$/, "");
     if (cut !== input.value) input.value = cut;
     update();
   };
   input.addEventListener("input", (e) => ((e as InputEvent).isComposing ? update() : clamp()));
   input.addEventListener("compositionend", clamp);
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.isComposing) {
+  input.addEventListener("keydown", (e: Event) => {
+    const k = e as KeyboardEvent;
+    if (k.key === "Enter" && !k.isComposing) {
       e.preventDefault();
       opts.onEnter();
     }
   });
   clamp();
-  return { wrap: h("div", { class: "field" }, input, count), input, error };
+  return { wrap: h("div", { class: opts.multiline ? "field multi" : "field" }, input, count), input, error };
 }
 
 /* ---------------- 0. 처음 소개 ---------------- */

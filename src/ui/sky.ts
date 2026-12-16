@@ -327,7 +327,7 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
         h("div", { class: "cheer-line" }, h("p", { class: "cheer-done", textContent: "응원 편지를 보냈어요" }), undo),
       );
     }
-    const msg = inputField({ value: "", max: CHEER_MAX, placeholder: "예: 꼭 이룰 거예요!", enterKeyHint: "send", onEnter: () => void send() });
+    const msg = inputField({ value: "", max: CHEER_MAX, placeholder: "예: 꼭 이룰 거예요!", enterKeyHint: "send", onEnter: () => void send(), multiline: true });
     const sendBtn = h("button", { class: "btn", textContent: "응원 편지 보내기" });
     const send = async () => {
       if (sendBtn.disabled) return;

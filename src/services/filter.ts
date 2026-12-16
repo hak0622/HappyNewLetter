@@ -5,7 +5,7 @@
 
 export const NICKNAME_MAX = 8;
 export const WISH_MAX = 20;
-export const CHEER_MAX = 30;
+export const CHEER_MAX = 80;
 
 /** 욕설·비하 (정규화한 글자로 비교) */
 const PROFANITY = [

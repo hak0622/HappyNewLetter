@@ -108,10 +108,11 @@ describe("모두의 하늘", () => {
 });
 
 describe("checkCheer", () => {
-  it("30자까지, 욕설·연락처는 막는다", () => {
+  it("80자까지, 욕설·연락처는 막는다", () => {
     expect(checkCheer("너라면 꼭 이룰 거야!").ok).toBe(true);
-    expect(checkCheer("가".repeat(30)).ok).toBe(true);
-    expect(checkCheer("가".repeat(31)).ok).toBe(false);
+    expect(checkCheer("가".repeat(80)).ok).toBe(true);
+    expect(checkCheer("🎉".repeat(80)).ok).toBe(true);
+    expect(checkCheer("가".repeat(81)).ok).toBe(false);
     expect(checkCheer("  ").ok).toBe(false);
     expect(checkCheer("카톡 주세요").ok).toBe(false);
   });

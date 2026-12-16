@@ -413,6 +413,7 @@ export function showHill(
 
   function showCheerDetail(c: Cheer): void {
     let close = () => {};
+    const msgEl = h("p", { class: "paper-msg", textContent: c.message });
     const el2 = h(
       "section",
       { class: "screen dim" },
@@ -425,7 +426,7 @@ export function showHill(
           { class: `paper ${letterColor(c.id)}`, role: "img", ariaLabel: `${c.nickname}님이 보낸 편지: ${c.message}` },
           h("img", { class: "paper-bg", src: `./assets/letters/paper-${letterColor(c.id)}.webp`, alt: "", draggable: false }),
           h("p", { class: "paper-to" }, h("span", { class: "paper-label", textContent: "To." }), h("span", { textContent: "나" })),
-          h("p", { class: "paper-msg", textContent: c.message }),
+          msgEl,
           h(
             "p",
             { class: "paper-from" },
@@ -460,6 +461,7 @@ export function showHill(
     el2.addEventListener("click", (e) => e.target === el2 && close());
     el2.addEventListener("overlay:dismiss", () => close());
     close = pushOverlay(el2);
+    fitPaperText(msgEl);
   }
 
   /**
@@ -796,7 +798,7 @@ export function showHill(
       setTimeout(() => showCheered(nick.input.value.trim()), 1300);
     };
     const nick = inputField({ value: opts.myNickname, max: NICKNAME_MAX, placeholder: "내 닉네임", enterKeyHint: "next", onEnter: () => msg.input.focus() });
-    const msg = inputField({ value: "", max: CHEER_MAX, placeholder: "예: 너라면 꼭 이룰 거야!", enterKeyHint: "done", onEnter: click(() => void submit()) });
+    const msg = inputField({ value: "", max: CHEER_MAX, placeholder: "예: 너라면 꼭 이룰 거야!", enterKeyHint: "done", onEnter: click(() => void submit()), multiline: true });
     const sendBtn = h("button", { class: "btn", textContent: "편지 보내기", onclick: click(() => void submit()) });
     const face = h("span", { class: "char-still small" }, charImg(hill.character, 44));
     const el2 = h(
@@ -938,6 +940,16 @@ export function showHill(
       else if (owner) celebrate(wasCount);
     },
   };
+}
+
+/** 편지지 네 줄 칸을 넘치면 글자를 한 단계씩 줄인다 (화면에 붙인 뒤에 불러야 잴 수 있다) */
+function fitPaperText(el: HTMLElement): void {
+  const steps = ["fit1", "fit2", "fit3", "fit4", "fit5"];
+  for (const step of steps) {
+    if (el.scrollHeight <= el.clientHeight + 1) return;
+    el.classList.remove(...steps);
+    el.classList.add(step);
+  }
 }
 
 function wait(ms: number): Promise<void> {
