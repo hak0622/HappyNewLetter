@@ -89,8 +89,12 @@ describe("응원", () => {
     b.update(doc(d, "hills", "h1"), { cheerCount: increment(1) });
     await assertFails(b.commit());
   });
-  it("메시지가 30자를 넘으면 못 단다", async () => {
-    await assertFails(cheerBatch(db(FRIEND), FRIEND, "가".repeat(31)).commit());
+  it("80자 편지는 한글도 이모지도 보낼 수 있다", async () => {
+    await assertSucceeds(cheerBatch(db(FRIEND), FRIEND, "가".repeat(80)).commit());
+    await assertSucceeds(cheerBatch(db(OTHER), OTHER, "👨‍👩‍👧".repeat(20) + "🎉".repeat(60)).commit());
+  });
+  it("메시지가 너무 길면(400자 넘게) 못 단다", async () => {
+    await assertFails(cheerBatch(db(FRIEND), FRIEND, "가".repeat(401)).commit());
   });
   it("등불(닉네임)은 누구나 보지만, 메시지는 해돋이 전에는 주인도 못 본다", async () => {
     await cheerBatch(db(FRIEND), FRIEND).commit();

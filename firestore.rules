@@ -145,7 +145,8 @@ service cloud.firestore {
         allow create: if signedIn()
           && cheerUid == uid()
           && request.resource.data.keys().hasOnly(['message'])
-          && text(request.resource.data.message, 1, 30)
+          // 앱에서는 80자까지. 이모지·겹친 이모지는 규칙에서 여러 글자로 셀 수 있어 넉넉히 둔다
+          && text(request.resource.data.message, 1, 400)
           && existsAfter(/databases/$(database)/documents/hills/$(hillId)/cheers/$(uid()));
         allow update: if false;
         // 응원을 취소할 때 자기 메시지도 함께 지운다
