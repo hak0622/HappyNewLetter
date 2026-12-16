@@ -415,10 +415,21 @@ export function showHill(
       { class: "screen dim" },
       h(
         "div",
-        { class: "panel light cheer-card" },
-        h("img", { class: "cheer-lantern", src: `./assets/letters/${letterColor(c.id)}.webp`, alt: "" }),
-        h("p", { class: "cheer-from", textContent: `${c.nickname}님의 응원` }),
-        h("p", { class: "cheer-msg", textContent: c.message }),
+        { class: "paper-wrap" },
+        // 봉투와 같은 색 편지지에 적힌 채로 보여 준다. To는 받는 나, From은 쓴 친구
+        h(
+          "div",
+          { class: `paper ${letterColor(c.id)}`, role: "img", ariaLabel: `${c.nickname}님이 보낸 편지: ${c.message}` },
+          h("img", { class: "paper-bg", src: `./assets/letters/paper-${letterColor(c.id)}.webp`, alt: "", draggable: false }),
+          h("p", { class: "paper-to" }, h("span", { class: "paper-label", textContent: "To." }), h("span", { textContent: "나" })),
+          h("p", { class: "paper-msg", textContent: c.message }),
+          h(
+            "p",
+            { class: "paper-from" },
+            h("span", { class: "paper-label", textContent: "From." }),
+            h("span", { class: c.nickname.length > 5 ? "paper-name long" : "paper-name", textContent: c.nickname }),
+          ),
+        ),
         h(
           "div",
           { class: "actions" },

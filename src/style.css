@@ -903,25 +903,117 @@ button {
   margin-top: 4px;
 }
 
-/* 응원 하나 보기 */
-.cheer-card .cheer-lantern {
-  width: 48px;
-  filter: drop-shadow(0 0 10px rgba(255, 190, 90, 0.8));
+/* 편지 하나 보기: 봉투 색 편지지 위에 To. 나 / 내용 / From. 친구를 적는다.
+   편지지 그림(450×697)은 줄 자리가 6칸(위에서 33.0%부터 10.29%씩)으로 같다. 줄이 4개인 분홍·초록은
+   가운데 4칸에만 줄이 있어서, To는 첫 칸 · 내용은 2~5칸 · From은 6칸에 쓰면 모든 색에서 맞는다.
+   cqw = 편지지 너비의 1%, 칸 바닥선 = 51.1 + 15.93 × (칸-1) cqw */
+.paper-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  width: min(250px, 66vw);
 }
 
-.cheer-from {
-  margin: 8px 0 4px;
-  font-size: 14px;
-  color: var(--gold);
-  font-weight: 700;
+.paper {
+  --ink: #b5577a;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 450 / 697;
+  container-type: inline-size;
+  color: #5b4438;
+  filter: drop-shadow(0 10px 18px rgba(40, 30, 60, 0.35));
+  animation: paper-in 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
 }
 
-.cheer-msg {
+.paper.blue {
+  --ink: #4f7cb0;
+}
+
+.paper.green {
+  --ink: #3f8a63;
+}
+
+.paper.purple {
+  --ink: #7d5cb0;
+}
+
+.paper.yellow {
+  --ink: #b08a2a;
+}
+
+.paper-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+}
+
+.paper-to,
+.paper-from,
+.paper-msg {
+  position: absolute;
+  left: 11cqw;
+  right: 10cqw;
   margin: 0;
-  font-size: 19px;
-  font-weight: 800;
-  line-height: 1.45;
+  font-size: 8cqw;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.paper-label {
+  margin-right: 2.5cqw;
+  color: var(--ink);
+}
+
+/* 1칸 (바닥선 51.1) */
+.paper-to {
+  top: 42.7cqw;
+}
+
+/* 6칸 (바닥선 130.7) */
+.paper-from {
+  top: 122.3cqw;
+}
+
+/* 긴 닉네임(6~8자)은 글씨를 줄여 한 줄에 다 보이게 */
+.paper-name.long {
+  font-size: 6.5cqw;
+}
+
+/* 내용: 2~5칸 위에 한 줄씩 얹는다 */
+.paper-msg {
+  top: 52.6cqw;
+  max-height: 63.7cqw;
+  font-size: 7.5cqw;
+  line-height: 15.93cqw;
+  white-space: normal;
   word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+@keyframes paper-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px) scale(0.85) rotate(-4deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .paper {
+    animation: none;
+  }
+}
+
+.paper-wrap .actions {
+  width: 100%;
 }
 
 /* 받은 응원 목록 (오른쪽 패널) */
@@ -1650,7 +1742,6 @@ button {
   color: #3a2f2a;
 }
 
-.panel.light .cheer-from,
 .panel.light .intro-who {
   color: #c9463f;
 }
@@ -1662,11 +1753,6 @@ button {
 
 .panel.light .invite {
   border-top-color: #ece4e4;
-}
-
-.cheer-card .cheer-lantern {
-  width: 76px;
-  filter: drop-shadow(0 4px 6px rgba(90, 70, 110, 0.25));
 }
 
 .done-lantern {
