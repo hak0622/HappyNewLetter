@@ -1,4 +1,4 @@
-import { devFlag, inToss } from "../platform/launch";
+import { devFlag, inToss, isTestHost } from "../platform/launch";
 import { initializeApp, type FirebaseApp } from "firebase/app";
 import {
   browserLocalPersistence,
@@ -26,14 +26,27 @@ import {
  */
 
 const env = import.meta.env;
-const config = {
-  apiKey: env.VITE_FIREBASE_API_KEY,
-  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
-  projectId: env.VITE_FIREBASE_PROJECT_ID,
-  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-  appId: env.VITE_FIREBASE_APP_ID,
-};
+/**
+ * 콘솔 테스트 버전(private-apps 주소)은 테스트 서버(VITE_FIREBASE_TEST_*)를 쓴다.
+ * 테스트 서버 설정이 없으면 실제 서버로 가지 않고 이 기기에만 저장한다 (테스트 데이터가 출시 앱에 섞이지 않게)
+ */
+const config = isTestHost
+  ? {
+      apiKey: env.VITE_FIREBASE_TEST_API_KEY,
+      authDomain: env.VITE_FIREBASE_TEST_AUTH_DOMAIN,
+      projectId: env.VITE_FIREBASE_TEST_PROJECT_ID,
+      storageBucket: env.VITE_FIREBASE_TEST_STORAGE_BUCKET,
+      messagingSenderId: env.VITE_FIREBASE_TEST_MESSAGING_SENDER_ID,
+      appId: env.VITE_FIREBASE_TEST_APP_ID,
+    }
+  : {
+      apiKey: env.VITE_FIREBASE_API_KEY,
+      authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
+      projectId: env.VITE_FIREBASE_PROJECT_ID,
+      storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
+      messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+      appId: env.VITE_FIREBASE_APP_ID,
+    };
 
 export const firebaseEnabled = !!(config.apiKey && config.projectId && config.appId);
 

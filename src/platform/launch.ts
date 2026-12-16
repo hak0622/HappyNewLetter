@@ -4,6 +4,14 @@ import { Environment } from "@apps-in-toss/web-framework";
 export const inToss = typeof window !== "undefined" && (window as { ReactNativeWebView?: unknown }).ReactNativeWebView != null;
 
 /**
+ * 콘솔 테스트(테스트 푸시·QR, intoss-private)로 열렸는지.
+ * 출시 앱은 <appName>.apps.tossmini.com, 테스트는 <appName>.private-apps.tossmini.com 에서 열린다
+ * (앱인토스 debugger-client도 같은 규칙으로 판단한다).
+ * 테스트 버전은 테스트 서버와 따로 된 기기 저장소를 써서, 출시 앱의 데이터를 건드리지 않는다
+ */
+export const isTestHost = inToss && typeof location !== "undefined" && location.hostname.endsWith(".private-apps.tossmini.com");
+
+/**
  * 앱을 열 때 받은 값.
  *  - 브라우저: 주소의 ?hill=ID
  *  - 토스 앱: intoss://haemaji-wish?hill=ID 로 열렸으면 그 값.

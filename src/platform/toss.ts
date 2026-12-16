@@ -1,11 +1,13 @@
 import { Analytics, generateHapticFeedback, graniteEvent, SafeArea, Screen, Share, Storage, type HapticFeedbackType } from "@apps-in-toss/web-framework";
 import type { HapticKind, Insets, Platform } from "./index";
+import { isTestHost } from "./launch";
 
 /** 콘솔에 등록한 appName. apps-in-toss.config.ts와 같아야 한다 */
 const APP_NAME = "haemaji-wish";
 /** 공유 링크 미리보기 그림 (1200×600). og/ 폴더를 Firebase Hosting에 올린 주소다 */
 const OG_IMAGE_URL = "https://haemaji-wishroad.web.app/og-image.jpg";
-const STORAGE_PREFIX = "haemaji:";
+/** 테스트 버전은 저장소 이름을 따로 둔다. 토스 앱 저장소는 테스트·출시가 같이 써서, 섞이면 내 우체통·열쇠가 엉킨다 */
+const STORAGE_PREFIX = isTestHost ? "haemaji-test:" : "haemaji:";
 
 const HAPTIC: Record<HapticKind, HapticFeedbackType> = {
   light: "tickWeak",
