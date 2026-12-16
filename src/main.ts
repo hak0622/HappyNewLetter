@@ -218,8 +218,7 @@ async function hillGone(hillId: string): Promise<void> {
     else goCharacter();
     return;
   }
-  stage = "notfound";
-  showNotFound(() => void makeMine());
+  showMissing();
 }
 
 /** thanks: 편지가 열린 뒤 고마운 친구들에게 인사 (답장 대신 링크와 감사 인사를 보낸다) */
@@ -241,6 +240,16 @@ async function shareHill(hill: Hill, thanks = false): Promise<void> {
   if (r !== "failed") platform.track("hill_share", { result: r, kind: thanks ? "thanks" : "ask" });
   if (r === "copied") toast("링크를 복사했어요. 친구에게 보내 보세요");
   else if (r === "failed") toast("공유하지 못했어요. 다시 시도해 주세요");
+}
+
+/** 링크의 우체통이 없을 때. 이미 내 우체통이 있으면 "만들기" 대신 내 우체통으로 안내한다 */
+function showMissing(): void {
+  stage = "notfound";
+  showNotFound(() => void makeMine(), {
+    title: "우체통을 찾을 수 없어요",
+    body: "링크가 잘못됐거나 사라진 우체통이에요",
+    button: prefs().myHillId ? "내 우체통 보러 가기" : "나도 우체통 만들기",
+  });
 }
 
 async function makeMine(): Promise<void> {
@@ -422,8 +431,7 @@ async function route(): Promise<void> {
   if (hillId) {
     const hill = await hills.get(hillId);
     if (!hill) {
-      stage = "notfound";
-      showNotFound(() => void makeMine());
+      showMissing();
       return;
     }
     const opened = await asMine(hill);
