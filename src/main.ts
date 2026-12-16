@@ -1,7 +1,7 @@
 import "./style.css";
 import { isCharacterId, type CharacterId } from "./data/characters";
 import { launchParams, platform, shouldShowSafeAreaDebug, type Insets } from "./platform";
-import { hasSecret } from "./services/ownerKeys";
+import { hasSecret, ownedHillIds } from "./services/ownerKeys";
 import { NEW_YEAR, hasCheered, hasGoal, shareText, type Hill } from "./services/hills";
 import { hills, initStore, usingFirebase } from "./services/store";
 import { loadPrefs, prefs, updatePrefs } from "./services/prefs";
@@ -40,6 +40,14 @@ const DEV = import.meta.env.DEV;
 
 let stage: Stage = "character";
 let myKey = "";
+/** 이 기기에 기록된 내 언덕 id (내 우체통 번호 + 비밀 열쇠가 있는 언덕). 로그인 정보가 바뀌어도 내 소원을 알아본다 */
+let myIds = new Set<string>();
+
+async function refreshMyIds(): Promise<void> {
+  const ids = await ownedHillIds().catch(() => [] as string[]);
+  const mineId = prefs().myHillId;
+  myIds = new Set(mineId ? [...ids, mineId] : ids);
+}
 let nickname = "";
 let character: CharacterId | null = null;
 let draftWish = "";
@@ -127,6 +135,7 @@ function goWish(): void {
       );
       platform.track("hill_create", { character: ch, renew: renewing });
       await updatePrefs({ myHillId: hill.id });
+      myIds.add(hill.id);
       draftWish = "";
       openHill(hill, "owner");
       toast("내 우체통이 생겼어요! 친구들에게 응원 편지를 부탁해 보세요", 3000);
@@ -141,6 +150,8 @@ let hillBack: (() => void) | null = null;
 function openHill(hill: Hill, mode: "owner" | "friend", back?: () => void): void {
   // 안전장치: 주인 열쇠가 내 것이 아니면 어떤 길로 와도 친구 화면으로 연다
   if (mode === "owner" && hill.ownerKey !== myKey) mode = "friend";
+  // 내가 만든 우체통인데 주인을 되찾지 못했으면: 응원은 막고 "다시 불러오기"만 보여 준다
+  const selfLocked = mode === "friend" && myIds.has(hill.id);
   renewing = false;
   stopWatch();
   current = hill;
@@ -153,6 +164,7 @@ function openHill(hill: Hill, mode: "owner" | "friend", back?: () => void): void
     dev: DEV,
     hasMine: !!prefs().myHillId && mode === "friend",
     back: back ? { label: "모두의 소원", go: back } : undefined,
+    self: selfLocked ? { retry: () => void retryMine(hill.id, back) } : undefined,
     actions: {
       share: () => void shareHill(hill),
       thank: () => void shareHill(hill, true),
@@ -202,6 +214,22 @@ function openHill(hill: Hill, mode: "owner" | "friend", back?: () => void): void
       if (view === shown) void hillGone(hill.id);
     },
   );
+}
+
+/** 내 우체통인데 주인을 되찾지 못해 잠겨 있을 때 "다시 불러오기" */
+async function retryMine(hillId: string, back?: () => void): Promise<void> {
+  try {
+    const fresh = await withLoading("내 우체통을 다시 불러오고 있어요", () => hills.get(hillId));
+    if (!fresh) return void hillGone(hillId);
+    const hill = await asMine(fresh, true);
+    if (hill.ownerKey === myKey) {
+      openHill(hill, "owner", back);
+      toast("내 우체통을 다시 불러왔어요");
+    } else toast("내 우체통을 아직 불러오지 못했어요. 잠시 후 다시 시도해 주세요", 3000);
+  } catch (e) {
+    console.error(e);
+    toast("내 우체통을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요", 3000);
+  }
 }
 
 /**
@@ -309,7 +337,8 @@ async function goSky(back: () => void): Promise<void> {
       toast("모두의 소원을 불러오지 못했어요. 잠시 후 다시 시도해 주세요");
       return null;
     }
-    const items = buildSkyItems(list, myKey);
+    await refreshMyIds();
+    const items = buildSkyItems(list, myKey, Math.random, myIds);
     // 같은 소원 개수는 화면에 띄울 소원 것만 읽는다
     const counts = await hills.sameCounts(items.map((it) => it.id)).catch(() => ({}));
     return { items, counts };
@@ -383,12 +412,14 @@ async function goSky(back: () => void): Promise<void> {
  * 내가 만든 언덕인데 로그인 정보가 지워져 주인이 아니게 됐으면, 기기에 둔 비밀 열쇠로 주인을 되찾는다.
  * 열쇠가 없거나 되찾지 못하면 받은 언덕 그대로
  */
-async function asMine(hill: Hill): Promise<Hill> {
+async function asMine(hill: Hill, rethrow = false): Promise<Hill> {
   if (hill.ownerKey === myKey || !(await hasSecret(hill.id))) return hill;
   try {
     return (await withLoading("내 우체통을 다시 불러오고 있어요", () => hills.claim(hill.id, myKey))) ?? hill;
   } catch (e) {
+    // 인터넷 문제 등. rethrow면 부른 쪽이 "다시 시도"를 보여 준다
     console.error(e);
+    if (rethrow) throw e;
     return hill;
   }
 }
@@ -399,7 +430,19 @@ async function goHome(): Promise<void> {
   const mine = mineId ? await withLoading("내 우체통으로 가는 중", () => hills.get(mineId)) : null;
   // 서버에서 지워진 우체통이면 다음부터 찾지 않는다 (인터넷 문제면 get이 오류를 내서 여기 오지 않는다)
   if (mineId && !mine) await updatePrefs({ myHillId: null });
-  const own = mine ? await asMine(mine) : null;
+  let own: Hill | null = null;
+  try {
+    own = mine ? await asMine(mine, true) : null;
+  } catch {
+    // 내 우체통은 있는데 인터넷 문제로 주인을 되찾지 못했다 → 새로 만들기로 보내지 않고 다시 시도하게 한다
+    showNotFound(() => void goHomeSafe(), {
+      title: "내 우체통을 불러오지 못했어요",
+      body: "인터넷 연결을 확인하고 다시 시도해 주세요",
+      button: "다시 시도",
+    });
+    stage = "notfound";
+    return;
+  }
   if (own && own.ownerKey === myKey) {
     void hills.ensureKey(own.id); // 열쇠 기능 전에 만든 언덕이면 지금 열쇠를 만들어 둔다
     void publishOld(own);
@@ -497,6 +540,7 @@ void (async () => {
     nickname = prefs().nickname;
     character = isCharacterId(prefs().character) ? prefs().character : null;
     myKey = await signingIn;
+    await refreshMyIds();
     const t1 = performance.now();
     await route();
     // 토스 앱의 웹 디버그 툴즈(Log 탭)에서 시작이 얼마나 걸렸는지 볼 수 있게 남긴다

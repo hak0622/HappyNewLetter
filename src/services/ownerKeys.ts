@@ -44,6 +44,11 @@ export async function secretsOf(hillId: string): Promise<string[]> {
   return (await read())[hillId] ?? [];
 }
 
+/** 이 기기에 열쇠가 있는 언덕 id들 (= 이 기기에서 만든 내 언덕들) */
+export async function ownedHillIds(): Promise<string[]> {
+  return Object.keys(await read());
+}
+
 export async function hasSecret(hillId: string): Promise<boolean> {
   return (await secretsOf(hillId)).length > 0;
 }

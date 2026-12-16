@@ -150,4 +150,13 @@ describe("모두의 소원에서 내 소원 알아보기", () => {
     expect(items.filter((it) => it.mine).map((it) => it.id).sort()).toEqual(["new", "old"]);
     expect(items.find((it) => it.id === "other")?.mine).toBe(false);
   });
+  it("로그인이 바뀌었거나 목록이 예전 것이어도, 이 기기에 기록된 내 우체통은 내 소원이다 (응원 칸이 열리지 않게)", () => {
+    const mk = (id: string, ownerKey: string) => ({ ...base, id, ownerKey, goal: NEW_YEAR, createdAt: BEFORE, cheers: [] });
+    // 서버 목록의 주인 값은 예전 로그인(old-login)인데, 지금 나는 new-login
+    const items = buildSkyItems([mk("hak", "old-login"), mk("other", "someone")], "new-login", Math.random, new Set(["hak"]));
+    expect(items.find((it) => it.id === "hak")?.mine).toBe(true);
+    expect(items.find((it) => it.id === "other")?.mine).toBe(false);
+    // 기기 기록이 없으면 예전처럼 주인 값으로만 판단한다
+    expect(buildSkyItems([mk("hak", "old-login")], "new-login")[0].mine).toBe(false);
+  });
 });

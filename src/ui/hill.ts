@@ -88,6 +88,8 @@ export function showHill(
     hasMine: boolean;
     /** 모두의 소원에서 들어왔으면 토스 뒤로가기로 돌아갈 곳 (화면 안에 뒤로가기 버튼은 두지 않는다: 검수 기준) */
     back?: { label: string; go: () => void };
+    /** 내가 만든 우체통인데 주인을 아직 되찾지 못했을 때: 응원은 막고 다시 불러오기만 */
+    self?: { retry: () => void };
     actions: HillViewActions;
   },
 ): HillView {
@@ -301,7 +303,13 @@ export function showHill(
       const mineHidden = hill.cheers.some((c) => c.fromKey === opts.myKey && c.hidden);
       const wrap = (main: HTMLElement) => (opts.back ? main : ctaRow(main));
       const mineLabel = opts.hasMine ? "내 우체통 보러 가기" : "나도 소원 빌기";
-      if (done) {
+      if (opts.self) {
+        // 내 우체통이다. 내 소원에 내가 응원을 쓰지 않게, 다시 불러오기만 보여 준다
+        bottom.append(
+          h("div", { class: "cheer-status" }, h("span", { textContent: "내 우체통이에요. 아직 불러오는 중이에요" })),
+          wrap(btn("내 우체통 다시 불러오기", opts.self.retry)),
+        );
+      } else if (done) {
         // 응원을 단 뒤: 상태는 한 줄로, 큰 버튼은 다음에 할 일 (내 언덕으로)
         bottom.append(
           h(
@@ -771,6 +779,7 @@ export function showHill(
   }
 
   function openCheerForm(): void {
+    if (opts.self) return; // 내 우체통에는 응원을 쓰지 않는다
     let close = () => {};
     let sending = false;
     const submit = async () => {
@@ -917,8 +926,8 @@ export function showHill(
     close = pushOverlay(el2);
   }
 
-  // 친구가 처음 들어왔고 아직 응원을 안 달았으면 안내 카드부터
-  if (!owner && !hasCheered(hill, opts.myKey)) {
+  // 친구가 처음 들어왔고 아직 응원을 안 달았으면 안내 카드부터 (내 우체통이면 띄우지 않는다)
+  if (!owner && !opts.self && !hasCheered(hill, opts.myKey)) {
     const seenKey = `haemaji:intro:${hill.id}`;
     if (!sessionStorage.getItem(seenKey)) {
       sessionStorage.setItem(seenKey, "1");
