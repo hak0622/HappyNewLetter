@@ -94,6 +94,8 @@ export function showHill(
   const owner = opts.mode === "owner";
   const a = opts.actions;
   let busy = false; // 해돋이 연출 중
+  /** 받은 편지함이 열려 있으면 그 안의 편지를 고쳐 그린다 (신고한 편지는 빼고, 새로 온 편지는 붙인다) */
+  let refreshInbox: (removedId?: string) => void = () => {};
 
   // 배경 그림은 화면을 꽉 채우고(cover), 해 빛은 그림 속 해 자리에 얹는다
   const sunGlow = h("div", { class: "sun-glow" });
@@ -443,6 +445,7 @@ export function showHill(
               try {
                 hill = await a.hideCheer(c);
                 renderAll();
+                refreshInbox(c.id);
                 toast("신고했어요. 이 응원은 더 이상 보이지 않아요");
               } catch {
                 toast("신고하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요");
@@ -568,6 +571,7 @@ export function showHill(
     m.seenAt = Date.now();
     saveMemo();
     const total = letterCount(hill);
+    const totalEm = h("em", { textContent: String(total) });
     const timerB = h("b", { class: "mail-timer" });
     const tick = () => {
       if (!room.isConnected) return clearInterval(iv);
@@ -579,7 +583,7 @@ export function showHill(
       ? h(
           "div",
           {},
-          h("h2", {}, "받은 편지 ", h("em", { textContent: String(total) }), "통"),
+          h("h2", {}, "받은 편지 ", totalEm, "통"),
           h("p", { textContent: "친구들이 한 해를 마무리하며 보낸 편지예요" }),
           h("p", { class: "mail-when" }, isNewYear() ? "해돋이를 보면 열려요" : "1월 1일 0시에 한꺼번에 열려요 · ", isNewYear() ? null : timerB),
         )
@@ -587,7 +591,7 @@ export function showHill(
           "div",
           {},
           h("p", { class: "mail-date", textContent: formatDate(openedAt) }),
-          h("h2", {}, "편지 ", h("em", { textContent: String(total) }), "통이 열렸어요!"),
+          h("h2", {}, "편지 ", totalEm, "통이 열렸어요!"),
           h("p", {}, "새해 복 많이 받아요. 봉투를 눌러 편지를 꺼내 보세요 · ", readCount),
         );
     const room = h(
@@ -610,6 +614,14 @@ export function showHill(
     );
     room.addEventListener("overlay:dismiss", () => close());
     close = pushOverlay(room);
+    refreshInbox = (removedId) => {
+      if (!room.isConnected) return;
+      const ids = new Set(shown.map((c) => c.id));
+      const added = visibleCheers(hill).filter((c) => !ids.has(c.id));
+      if (!removedId && !added.length) return;
+      fill([...shown.filter((c) => c.id !== removedId), ...added]);
+      totalEm.textContent = String(letterCount(hill));
+    };
     // 처음 열어 볼 때(해돋이 직후, 아직 한 통도 안 읽었을 때)는 꽃가루가 흩날린다
     if (!locked && (stagger || read.size === 0)) confetti(room);
     // 화면에 붙인 뒤에 시계를 돌린다 (떼어지면 스스로 멈춘다)
@@ -920,6 +932,7 @@ export function showHill(
       hill = next;
       const added = visibleCheers(hill).find((c) => !before.includes(c.id));
       renderAll(added?.id);
+      refreshInbox();
       if (owner && !wasReady && canSeeSunrise(hill)) setTimeout(notifyGoal, 700);
       else if (owner) celebrate(wasCount);
     },
