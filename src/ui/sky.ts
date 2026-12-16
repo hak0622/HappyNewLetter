@@ -268,6 +268,13 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
 
   // 응원 칸: 다른 사람의 진짜 소원에만
   const cheerBox = h("div", { class: "detail-cheer" });
+  // 내 소원도 우체통으로 갈 수 있게 둔다: 새 소원을 빈 뒤에도 예전 우체통의 편지를 여기서 다시 볼 수 있다
+  const visit = h(
+    "button",
+    { class: "btn visit-btn", type: "button", onclick: click(() => (close(), actions.visit(it.hill))) },
+    h("span", { textContent: it.mine ? "내 우체통 보러 가기" : "우체통 보러 가기" }),
+    h("span", { class: "visit-chevron", ariaHidden: "true", textContent: "›" }),
+  );
   const locked = !it.mine && !actions.canCheer();
   // 언덕이 없는 사람에게: 나도 소원을 빌어 보자는 안내
   const invite = h(
@@ -279,6 +286,8 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
   );
   const renderCheer = () => {
     const hl = it.hill;
+    // 위에 "응원 편지 보내기"나 "나도 소원 빌기" 같은 큰 버튼이 있으면 우체통 버튼은 연하게 (큰 빨간 버튼은 하나만)
+    visit.classList.toggle("secondary", !it.mine && (locked || !actions.hasCheered(hl.id)));
     if (it.mine) return cheerBox.replaceChildren();
     // 언덕이 없는 사람: 응원 칸은 한 줄로 잠가서 보여 주고, 아래 안내는 "내 소원"을 빌고 싶게 만든다
     if (locked) {
@@ -299,7 +308,7 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
       return cheerBox.replaceChildren(pill);
     }
     if (actions.hasCheered(hl.id)) {
-      const undo = h("button", { class: "link-btn cheer-undo", textContent: "응원 취소" });
+      const undo = h("button", { class: "link-btn", textContent: "응원 취소" });
       undo.onclick = click(async () => {
         const ok = await confirmDialog({ title: "응원을 취소할까요?", ok: "취소하기", cancel: "그대로 두기" });
         if (!ok) return;
@@ -313,7 +322,10 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
           toast((e as Error).message || "응원을 취소하지 못했어요. 잠시 후 다시 시도해 주세요");
         }
       });
-      return cheerBox.replaceChildren(h("p", { class: "cheer-done", textContent: "편지가 바로 전해졌어요 ✓" }), undo);
+      // "보냈어요"는 카드 가운데에 고정하고, 응원 취소는 그 오른쪽에
+      return cheerBox.replaceChildren(
+        h("div", { class: "cheer-line" }, h("p", { class: "cheer-done", textContent: "응원 편지를 보냈어요" }), undo),
+      );
     }
     const msg = inputField({ value: "", max: CHEER_MAX, placeholder: "예: 꼭 이룰 거예요!", enterKeyHint: "send", onEnter: () => void send() });
     const sendBtn = h("button", { class: "btn", textContent: "응원 편지 보내기" });
@@ -344,8 +356,8 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
   const report =
     !it.mine
       ? h("button", {
-          class: "link-btn",
-          textContent: "신고하기",
+          class: "report-link",
+          type: "button",
           onclick: click(async () => {
             const sure = await confirmDialog({ title: "이 소원을 신고할까요?", ok: "신고하기", cancel: "그대로 두기" });
             if (!sure) return;
@@ -355,13 +367,12 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
           }),
         })
       : null;
+  if (report) {
+    const flag = h("span", { class: "report-flag", ariaHidden: "true" });
+    flag.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15"><path d="M5 21V4h11l-1.5 4L16 12H7v9z" fill="currentColor"/></svg>';
+    report.append(flag, h("span", { textContent: "신고하기" }));
+  }
 
-  // 내 소원도 우체통으로 갈 수 있게 둔다: 새 소원을 빈 뒤에도 예전 우체통의 편지를 여기서 다시 볼 수 있다
-  const visit = h("button", {
-    class: "link-btn",
-    textContent: it.mine ? "내 우체통 보러 가기" : "우체통 보러 가기",
-    onclick: click(() => (close(), actions.visit(it.hill))),
-  });
   const el = h(
     "section",
     { class: "screen dim" },
@@ -369,13 +380,14 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
       "div",
       { class: "panel light sky-detail" },
       it.mine ? null : heart,
+      h("button", { class: "detail-close", type: "button", textContent: "✕", ariaLabel: "닫기", onclick: click(() => close()) }),
       face,
       h("p", { class: "detail-nick", textContent: it.mine ? `${it.nickname} (나)` : it.nickname }),
       h("p", { class: "detail-wish", textContent: it.wish }),
       h("p", { class: "notice", textContent: meta.join(" · ") }),
       cheerBox,
       locked ? invite : null,
-      h("div", { class: "detail-foot" }, h("button", { class: "link-btn", textContent: "닫기", onclick: click(() => close()) }), visit, report),
+      h("div", { class: "detail-foot" }, visit, report),
     ),
   );
   el.addEventListener("click", (e) => e.target === el && close());
