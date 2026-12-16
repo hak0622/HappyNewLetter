@@ -1,6 +1,6 @@
 import { getCharacter, SELECTABLE, type CharacterId } from "../data/characters";
 import { CHEER_MAX, checkCheer } from "../services/filter";
-import { letterCount, type Hill } from "../services/hills";
+import { letterCount, opensText, type Hill } from "../services/hills";
 import type { SkyItem } from "../services/skyItems";
 import { charImg, h, toast } from "./dom";
 import { letterColor } from "./hill";
@@ -274,7 +274,7 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
     "div",
     { class: "wish-invite" },
     h("b", { textContent: "나도 새해 소원을 빌어 볼까요?" }),
-    h("span", { textContent: "친구들의 응원 편지는 1월 1일 0시에 한꺼번에 열려요" }),
+    h("span", { textContent: `친구들의 응원 편지는 ${opensText()}` }),
     h("button", { class: "btn", textContent: "나도 소원 빌기", onclick: click(() => (close(), actions.makeMine())) }),
   );
   const renderCheer = () => {

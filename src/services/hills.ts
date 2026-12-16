@@ -34,6 +34,11 @@ export function countdown(at: number = clockNow()): string {
   return days > 0 ? `D-${days} · ${time}` : time;
 }
 
+/** 편지가 언제 열리는지 (문장 끝부분). 새해 전에는 1월 1일 0시, 새해 뒤에 만든 우체통은 첫 편지와 함께 해돋이를 보면 열린다 */
+export function opensText(at: number = clockNow()): string {
+  return isNewYear(at) ? "해돋이와 함께 바로 열려요" : "1월 1일 0시에 한꺼번에 열려요";
+}
+
 /** 친구에게 보내는 공유 문구. 열리기 전이면 언제 열리는지와 남은 시간을 붙여 지금 보낼 이유를 준다 */
 export function shareText(h: Hill, at: number = clockNow()): string {
   const ask = `${h.nickname}님의 소원 "${h.wish}"에 응원 편지를 보내 주세요!`;

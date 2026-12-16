@@ -8,6 +8,7 @@ import {
   letterCount,
   isOpened,
   OPEN_AT,
+  opensText,
   RECENT_CHEERS,
   visibleCheers,
   type Cheer,
@@ -390,7 +391,7 @@ export function showHill(
         "button",
         { class: "push-banner milestone", type: "button" },
         h("b", { textContent: `🎉 응원 편지 ${hit}통 돌파!` }),
-        h("span", { textContent: "1월 1일 0시에 한꺼번에 열려요. 친구들에게 더 부탁해 볼까요?" }),
+        h("span", { textContent: `${isNewYear() ? "해돋이를 보면 바로 열려요" : "1월 1일 0시에 한꺼번에 열려요"}. 친구들에게 더 부탁해 볼까요?` }),
       );
       banner.onclick = () => (banner.remove(), a.share());
       el.append(banner);
@@ -883,7 +884,7 @@ export function showHill(
               ...SELECTABLE.map((c) => h("span", { class: "char-still" }, charImg(c.id, 52))),
             ),
             h("p", { class: "invite-title", textContent: "나도 소원 빌어 볼까요?" }),
-            h("p", { class: "sub", textContent: "내 우체통을 만들고 친구들에게 응원 편지를 받아 보세요. 1월 1일 0시에 한꺼번에 열려요" }),
+            h("p", { class: "sub", textContent: `내 우체통을 만들고 친구들에게 응원 편지를 받아 보세요. 편지는 ${opensText()}` }),
           ),
           h(
             "div",

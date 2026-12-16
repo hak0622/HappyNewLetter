@@ -13,7 +13,7 @@ vi.mock("../src/platform", () => ({
   },
 }));
 
-const { LocalHillStore, canSeeSunrise, isOpened, letterCount, hasCheered, NEW_YEAR, OPEN_AT, untilOpen, countdown, shareText } = await import("../src/services/hills");
+const { LocalHillStore, canSeeSunrise, isOpened, letterCount, hasCheered, NEW_YEAR, OPEN_AT, untilOpen, countdown, shareText, opensText } = await import("../src/services/hills");
 const BEFORE = Date.UTC(2026, 11, 15);
 const { buildSkyItems } = await import("../src/services/skyItems");
 const { checkCheer } = await import("../src/services/filter");
@@ -132,5 +132,21 @@ describe("비밀 열쇠로 내 언덕 되찾기 (흉내 서버)", () => {
     mem.delete("ownerKeys"); // 다른 기기 (열쇠 없음)
     expect(await store.claim(hill.id, "thief")).toBeNull();
     expect((await store.get(hill.id))?.ownerKey).toBe("owner");
+  });
+});
+
+describe("편지가 언제 열리는지 문구", () => {
+  it("새해 전에는 1월 1일 0시, 새해 뒤에는 해돋이와 함께라고 알려 준다", () => {
+    expect(opensText(BEFORE)).toBe("1월 1일 0시에 한꺼번에 열려요");
+    expect(opensText(OPEN_AT)).toBe("해돋이와 함께 바로 열려요");
+  });
+});
+
+describe("모두의 소원에서 내 소원 알아보기", () => {
+  it("새 소원을 빌어 내 우체통이 둘이어도 둘 다 내 것으로 앞에 놓는다 (예전 우체통 편지를 다시 볼 수 있게)", () => {
+    const mk = (id: string, ownerKey: string) => ({ ...base, id, ownerKey, goal: NEW_YEAR, createdAt: BEFORE, cheers: [] });
+    const items = buildSkyItems([mk("other", "someone"), mk("old", "me"), mk("new", "me")], "me");
+    expect(items.filter((it) => it.mine).map((it) => it.id).sort()).toEqual(["new", "old"]);
+    expect(items.find((it) => it.id === "other")?.mine).toBe(false);
   });
 });

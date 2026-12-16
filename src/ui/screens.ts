@@ -1,5 +1,6 @@
 import { SELECTABLE, cardUrl, type CharacterId } from "../data/characters";
 import { checkNickname, checkWish, countChars, limitChars, NICKNAME_MAX, WISH_MAX } from "../services/filter";
+import { opensText } from "../services/hills";
 import { $, h } from "./dom";
 
 /**
@@ -136,7 +137,7 @@ export function showWelcome(onStart: () => void, onBrowse: () => void): void {
           { class: "welcome-steps" },
           step("1", "내 우체통 만들기", "캐릭터를 고르고 새해 소원을 적어요"),
           step("2", "응원 편지 받기", "링크를 보내면 친구가 편지를 써 줘요"),
-          step("3", "편지 열어 보기", "1월 1일 0시에 한꺼번에 열려요"),
+          step("3", "편지 열어 보기", opensText()),
         ),
         h("div", { class: "actions" }, h("button", { class: "btn", textContent: "내 우체통 만들기", onclick: click(onStart) })),
         h("button", { class: "link-btn", textContent: "다른 사람들의 소원 먼저 볼래요", onclick: click(onBrowse) }),
@@ -264,7 +265,7 @@ export function showWishInput(opts: { initial: string; onNext: (wish: string) =>
         "div",
         { class: "panel light" },
         h("h2", { class: "title", textContent: "올해 꼭 이루고 싶은 소원은?" }),
-        h("p", { class: "sub", textContent: "친구들이 써 준 응원 편지는 1월 1일 0시에 한꺼번에 열려요" }),
+        h("p", { class: "sub", textContent: `친구들이 써 준 응원 편지는 ${opensText()}` }),
         f.wrap,
         f.error,
         h("p", { class: "notice", textContent: "내 소원과 닉네임은 모두의 소원에 바로 올라가요" }),
