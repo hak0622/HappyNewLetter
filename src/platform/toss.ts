@@ -3,6 +3,8 @@ import type { HapticKind, Insets, Platform } from "./index";
 
 /** 콘솔에 등록한 appName. apps-in-toss.config.ts와 같아야 한다 */
 const APP_NAME = "haemaji-wish";
+/** 공유 링크 미리보기 그림 (1200×600). og/ 폴더를 Firebase Hosting에 올린 주소다 */
+const OG_IMAGE_URL = "https://haemaji-wishroad.web.app/og-image.jpg";
 const STORAGE_PREFIX = "haemaji:";
 
 const HAPTIC: Record<HapticKind, HapticFeedbackType> = {
@@ -69,7 +71,7 @@ export function createTossPlatform(): Platform {
     },
     async hillLink(hillId) {
       // 출시 전에는 intoss:// 링크가 열리지 않는다. 테스트는 콘솔 QR 링크에 queryParams를 붙여서 한다
-      return Share.createLink({ path: `intoss://${APP_NAME}?hill=${encodeURIComponent(hillId)}` });
+      return Share.createLink({ path: `intoss://${APP_NAME}?hill=${encodeURIComponent(hillId)}`, ogImageUrl: OG_IMAGE_URL });
     },
     haptic(kind) {
       void generateHapticFeedback({ type: HAPTIC[kind] }).catch(() => {});
