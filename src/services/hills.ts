@@ -134,6 +134,8 @@ export interface HillStore {
   /** 내가 단 응원 취소 (주인이 숨긴 응원은 취소할 수 없다) */
   removeCheer(hillId: string, fromKey: string): Promise<Hill>;
   markSunriseSeen(hillId: string): Promise<Hill>;
+  /** 주인이 소원 글을 고친다 (모두의 소원에 올라간 글도 같이 바뀐다) */
+  editWish(hillId: string, wish: string): Promise<Hill>;
   /**
    * 이 기기에 그 언덕의 비밀 열쇠가 있으면 주인을 나(myKey)로 되찾는다 (로그인 정보가 지워져 바뀐 경우).
    * 되찾았으면 언덕, 열쇠가 없거나 맞지 않으면 null
@@ -250,6 +252,13 @@ export class LocalHillStore implements HillStore {
       if (!c) throw new Error("취소할 응원이 없어요");
       if (c.hidden) throw new Error("취소할 수 없는 응원이에요");
       h.cheers = h.cheers.filter((x) => x !== c);
+    });
+  }
+
+  editWish(hillId: string, wish: string): Promise<Hill> {
+    return this.update(hillId, (h) => {
+      if (h.sunriseSeenAt) throw new Error("편지를 연 뒤에는 소원을 수정할 수 없어요");
+      h.wish = wish;
     });
   }
 

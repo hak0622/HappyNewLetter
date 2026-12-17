@@ -51,8 +51,8 @@ describe("언덕 만들기", () => {
   it("남의 uid로는 못 만든다", async () => {
     await assertFails(setDoc(doc(db(FRIEND), "hills", "h1"), hillData(OWNER)));
   });
-  it("소원이 20자를 넘거나 목표가 이상하면 못 만든다", async () => {
-    await assertFails(setDoc(doc(db(OWNER), "hills", "h1"), { ...hillData(), wish: "가".repeat(21) }));
+  it("소원이 50자를 넘거나 목표가 이상하면 못 만든다", async () => {
+    await assertFails(setDoc(doc(db(OWNER), "hills", "h1"), { ...hillData(), wish: "가".repeat(51) }));
     await assertFails(setDoc(doc(db(OWNER), "hills", "h1"), { ...hillData(), goal: 3 }));
     await assertFails(setDoc(doc(db(OWNER), "hills", "h1"), { ...hillData(), cheerCount: 99 }));
   });
@@ -273,10 +273,10 @@ describe("같은 소원", () => {
 });
 
 describe("글자 수와 빈칸 (앱 입력칸과 같은 기준)", () => {
-  it("한글·이모지 20자 소원은 되고 21자는 안 된다", async () => {
-    await assertSucceeds(setDoc(doc(db(OWNER), "hills", "k20"), { ...hillData(), wish: "가".repeat(20) }));
-    await assertSucceeds(setDoc(doc(db(OWNER), "hills", "e20"), { ...hillData(), wish: "🎉".repeat(20) }));
-    await assertFails(setDoc(doc(db(OWNER), "hills", "e21"), { ...hillData(), wish: "🎉".repeat(21) }));
+  it("한글·이모지 50자 소원은 되고 51자는 안 된다", async () => {
+    await assertSucceeds(setDoc(doc(db(OWNER), "hills", "k20"), { ...hillData(), wish: "가".repeat(50) }));
+    await assertSucceeds(setDoc(doc(db(OWNER), "hills", "e20"), { ...hillData(), wish: "🎉".repeat(50) }));
+    await assertFails(setDoc(doc(db(OWNER), "hills", "e21"), { ...hillData(), wish: "🎉".repeat(51) }));
   });
   it("공백만 있는 닉네임·소원·메시지는 안 된다", async () => {
     await assertFails(setDoc(doc(db(OWNER), "hills", "b1"), { ...hillData(), wish: "   " }));
@@ -320,7 +320,7 @@ describe("빈 곳 보강", () => {
     await assertFails(updateDoc(doc(db(FRIEND), "hills", "h1", "messages", FRIEND), { message: "바꿈" }));
     await assertFails(deleteDoc(doc(db(OWNER), "hills", "h1", "cheers", FRIEND)));
     await assertFails(deleteDoc(doc(db(OWNER), "hills", "h1")));
-    await assertFails(updateDoc(doc(db(OWNER), "hills", "h1"), { wish: "바꾼 소원" }));
+    await assertFails(updateDoc(doc(db(OWNER), "hills", "h1"), { nickname: "바꾼 이름" }));
     await assertFails(updateDoc(doc(db(OWNER), "hills", "h1"), { hidden: true }));
   });
   it("신고 내용은 아무도 못 읽는다", async () => {
@@ -411,5 +411,71 @@ describe("비밀 열쇠로 주인 되찾기", () => {
     await assertFails(updateDoc(doc(db(OTHER), "sky", "h1"), { ownerUid: OTHER }));
     // 되찾은 주인은 메시지를 읽는다
     await assertSucceeds(getDocs(collection(db(NEW_ME), "hills", "h1", "messages")));
+  });
+});
+
+describe("소원 고치기", () => {
+  async function seedWithSky() {
+    await seedHill({ goal: 0 });
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore() as unknown as Firestore, "sky", "h1"), { ownerUid: OWNER, nickname: "해달이", character: "beom", wish: "합격하기", sunriseSeenAt: new Date(), reportCount: 0 });
+    });
+  }
+  function editBatch(d: Firestore, hillWish: string, skyWish: string | null = hillWish) {
+    const b = writeBatch(d);
+    b.update(doc(d, "hills", "h1"), { wish: hillWish });
+    if (skyWish !== null) b.update(doc(d, "sky", "h1"), { wish: skyWish });
+    return b;
+  }
+
+  it("주인은 언덕과 모두의 소원 글을 같이 고칠 수 있다", async () => {
+    await seedWithSky();
+    await assertSucceeds(editBatch(db(OWNER), "가족 모두 건강하기").commit());
+  });
+  it("모두의 소원에 없는 예전 언덕은 언덕 글만 고친다", async () => {
+    await seedHill();
+    await assertSucceeds(editBatch(db(OWNER), "가족 모두 건강하기", null).commit());
+  });
+  it("남은 못 고친다 (친구도, 응원한 사람도)", async () => {
+    await seedWithSky();
+    await assertFails(editBatch(db(FRIEND), "내가 바꾼 소원").commit());
+    await cheerBatch(db(FRIEND), FRIEND).commit();
+    await assertFails(editBatch(db(FRIEND), "내가 바꾼 소원").commit());
+    await assertFails(updateDoc(doc(db(FRIEND), "sky", "h1"), { wish: "내가 바꾼 소원" }));
+  });
+  it("두 글이 다르거나, 한쪽만 고치면 안 된다", async () => {
+    await seedWithSky();
+    await assertFails(editBatch(db(OWNER), "가족 모두 건강하기", "다른 글").commit());
+    await assertFails(editBatch(db(OWNER), "가족 모두 건강하기", null).commit());
+    await assertFails(updateDoc(doc(db(OWNER), "sky", "h1"), { wish: "가족 모두 건강하기" }));
+  });
+  it("51자가 넘거나 빈칸이면 안 되고, 다른 내용은 같이 못 바꾼다", async () => {
+    await seedWithSky();
+    await assertFails(editBatch(db(OWNER), "가".repeat(51)).commit());
+    await assertFails(editBatch(db(OWNER), "   ").commit());
+    const d = db(OWNER);
+    const b = writeBatch(d);
+    b.update(doc(d, "hills", "h1"), { wish: "새 소원", cheerCount: 50 });
+    b.update(doc(d, "sky", "h1"), { wish: "새 소원" });
+    await assertFails(b.commit());
+    const b2 = writeBatch(d);
+    b2.update(doc(d, "hills", "h1"), { wish: "새 소원" });
+    b2.update(doc(d, "sky", "h1"), { wish: "새 소원", reportCount: 0, nickname: "다른 이름" });
+    await assertFails(b2.commit());
+  });
+});
+
+describe("해돋이 뒤 소원 수정", () => {
+  it("해돋이를 본 언덕은 주인도 소원을 못 바꾼다", async () => {
+    await seedHill({ goal: 0, sunriseSeen: true, sunriseSeenAt: new Date() });
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore() as unknown as Firestore, "sky", "h1"), { ownerUid: OWNER, nickname: "해달이", character: "beom", wish: "합격하기", sunriseSeenAt: new Date(), reportCount: 0 });
+    });
+    const d = db(OWNER);
+    const b = writeBatch(d);
+    b.update(doc(d, "hills", "h1"), { wish: "새 소원" });
+    b.update(doc(d, "sky", "h1"), { wish: "새 소원" });
+    await assertFails(b.commit());
+    await assertFails(updateDoc(doc(d, "sky", "h1"), { wish: "새 소원" }));
   });
 });

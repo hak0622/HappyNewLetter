@@ -167,7 +167,6 @@ function openHill(hill: Hill, mode: "owner" | "friend", back?: () => void): void
     self: selfLocked ? { retry: () => void retryMine(hill.id, back) } : undefined,
     actions: {
       share: () => void shareHill(hill),
-      thank: () => void shareHill(hill, true),
       // 모두의 소원에서 왔으면 그대로 돌아가고, 아니면 이 언덕으로 돌아올 수 있게 연다.
       // current는 모두의 소원에서 다른 우체통을 열면 그 우체통으로 바뀌므로, 같은 우체통일 때만 최신 값으로 쓴다
       // (아니면 남의 우체통이 "내 우체통"으로 열렸다)
@@ -194,6 +193,10 @@ function openHill(hill: Hill, mode: "owner" | "friend", back?: () => void): void
         return current;
       },
       sunriseSeen: async () => (current = await hills.markSunriseSeen(hill.id)),
+      editWish: async (wish) => {
+        current = await hills.editWish(hill.id, wish);
+        return current;
+      },
       hideCheer: async (c) => (current = await hills.hideCheer(hill.id, c.id)),
       loadAll: () => hills.getAll(hill.id),
       sameCount: () => sameCount(hill.id),
@@ -249,8 +252,7 @@ async function hillGone(hillId: string): Promise<void> {
   showMissing();
 }
 
-/** thanks: 편지가 열린 뒤 고마운 친구들에게 인사 (답장 대신 링크와 감사 인사를 보낸다) */
-async function shareHill(hill: Hill, thanks = false): Promise<void> {
+async function shareHill(hill: Hill): Promise<void> {
   const url = await platform.hillLink(hill.id).catch((e: unknown) => {
     console.error(e);
     return "";
@@ -259,13 +261,11 @@ async function shareHill(hill: Hill, thanks = false): Promise<void> {
     ? await platform.share({
         title: "해맞이 소원",
         // 응원이 오가며 바뀐 최신 상태(해돋이를 봤는지)로 문구를 만든다
-        text: thanks
-          ? `응원 편지 보내 줘서 고마워요! 덕분에 따뜻한 새해를 시작해요. 새해 복 많이 받아요 🎉`
-          : shareText(current?.id === hill.id ? current : hill),
+        text: shareText(current?.id === hill.id ? current : hill),
         url,
       })
     : "failed";
-  if (r !== "failed") platform.track("hill_share", { result: r, kind: thanks ? "thanks" : "ask" });
+  if (r !== "failed") platform.track("hill_share", { result: r, kind: "ask" });
   if (r === "copied") toast("링크를 복사했어요. 친구에게 보내 보세요");
   else if (r === "failed") toast("공유하지 못했어요. 다시 시도해 주세요");
 }

@@ -14,13 +14,13 @@ describe("checkWish", () => {
       expect(checkWish(w), w).toEqual({ ok: true });
     }
   });
-  it("비어 있거나 20자를 넘으면 막는다", () => {
+  it("비어 있거나 50자를 넘으면 막는다", () => {
     expect(checkWish("   ").ok).toBe(false);
-    expect(checkWish("가".repeat(21)).ok).toBe(false);
-    expect(checkWish("가".repeat(20)).ok).toBe(true);
+    expect(checkWish("가".repeat(51)).ok).toBe(false);
+    expect(checkWish("가".repeat(50)).ok).toBe(true);
   });
   it("이모지는 한 글자로 센다", () => {
-    expect(checkWish("🎉".repeat(20)).ok).toBe(true);
+    expect(checkWish("🎉".repeat(50)).ok).toBe(true);
   });
   it("욕설을 띄어쓰기로 우회해도 막는다", () => {
     expect(checkWish("씨 발").ok).toBe(false);

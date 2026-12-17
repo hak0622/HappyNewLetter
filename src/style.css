@@ -2833,3 +2833,58 @@ button {
 .behind * {
   animation-play-state: paused !important;
 }
+
+/* 긴 소원(30자 넘게)은 글씨를 줄인다 (소원은 50자까지) */
+.hill .wish-sign.long {
+  max-width: 250px;
+  font-size: 15px;
+}
+.hill .wish-sign.longer {
+  max-width: 270px;
+  padding: 10px 16px;
+  font-size: 14px;
+}
+.detail-wish.long {
+  font-size: 18px;
+}
+.detail-wish.longer {
+  font-size: 16px;
+}
+
+/* 주인: 소원을 누르면 수정 (말풍선, 해돋이 뒤 위쪽 소원 글) */
+.hill .wish-sign.editable {
+  pointer-events: auto;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.hill .wish-sign.editable:active {
+  transform: scale(0.97);
+}
+.edit-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+  padding: 2px 7px 2px 6px;
+  border-radius: 10px;
+  background: #f1e6da;
+  color: #8a6a55;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+  vertical-align: 2px;
+  white-space: nowrap;
+}
+
+/* 말풍선의 "소원 수정"은 오른쪽 위 모서리에 반쯤 걸쳐 놓는다 */
+.hill .wish-sign .edit-chip {
+  position: absolute;
+  top: -12px;
+  right: 14px;
+  margin: 0;
+  box-shadow: 0 2px 6px rgba(90, 70, 110, 0.18);
+  vertical-align: 0;
+}
+.hill .wish-sign.editable {
+  margin-top: 12px;
+}

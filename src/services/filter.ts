@@ -4,7 +4,13 @@
  */
 
 export const NICKNAME_MAX = 8;
-export const WISH_MAX = 20;
+export const WISH_MAX = 50;
+
+/** 긴 소원은 글씨를 줄여 보여 준다: 30자 넘으면 long, 40자 넘으면 longer */
+export function wishSize(wish: string): "" | "long" | "longer" {
+  const n = graphemeLength(wish.trim());
+  return n > 40 ? "longer" : n > 30 ? "long" : "";
+}
 export const CHEER_MAX = 80;
 
 /** 욕설·비하 (정규화한 글자로 비교) */

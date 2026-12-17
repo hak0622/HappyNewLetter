@@ -1,5 +1,5 @@
 import { backUrls, getCharacter, SELECTABLE } from "../data/characters";
-import { checkCheer, checkNickname, CHEER_MAX, NICKNAME_MAX } from "../services/filter";
+import { checkCheer, checkNickname, checkWish, CHEER_MAX, NICKNAME_MAX, WISH_MAX, wishSize } from "../services/filter";
 import {
   canSeeSunrise,
   countdown,
@@ -27,8 +27,6 @@ import { click, confirmDialog, inputField, mountBase, pushOverlay } from "./scre
 
 export interface HillViewActions {
   share(): void;
-  /** 편지가 열린 뒤 고마운 친구들에게 인사하기 (공유) */
-  thank(): void;
   toSky(): void;
   newWish(): void;
   makeMine(): void;
@@ -37,6 +35,8 @@ export interface HillViewActions {
   /** 친구가 자기 응원을 취소한다 */
   uncheer(): Promise<Hill>;
   sunriseSeen(): Promise<Hill>;
+  /** 주인이 소원 글을 고친다. 성공하면 바뀐 언덕을 돌려준다 */
+  editWish(wish: string): Promise<Hill>;
   hideCheer(c: Cheer): Promise<Hill>;
   /** 응원을 빠짐없이 담은 언덕 (받은 편지 목록을 열 때) */
   loadAll(): Promise<Hill>;
@@ -147,6 +147,20 @@ export function showHill(
     wishLine,
   );
   const bottom = h("div", { class: "hill-bottom" });
+  /** 주인에게만: 말풍선 오른쪽 위 "연필 수정" 표시 (말풍선을 누르면 수정 창이 열린다). 해돋이 뒤에는 말풍선이 없어 수정할 수 없다 */
+  function editChip(): HTMLElement {
+    const chip = h("span", { class: "edit-chip", ariaHidden: "true" });
+    chip.innerHTML =
+      '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>수정';
+    return chip;
+  }
+  if (owner) {
+    sign.classList.add("editable");
+    sign.setAttribute("role", "button");
+    sign.setAttribute("aria-label", "소원 수정하기");
+    sign.tabIndex = 0;
+    sign.addEventListener("click", click(() => openWishEdit()));
+  }
 
   const el = h("section", { class: "screen hill" }, sky, strings, stage, top, bottom);
   mountBase(el);
@@ -169,14 +183,14 @@ export function showHill(
     else if (isNewYear()) subline.textContent = owner ? "첫 편지가 오면 해가 떠요" : "첫 편지를 보내 주면 해가 떠요";
     else subline.textContent = "1월 1일 0시에 한꺼번에 열려요";
     tickTimer();
-    sign.replaceChildren(h("span", { class: "sign-text", textContent: hill.wish }));
+    sign.replaceChildren(h("span", { class: "sign-text", textContent: hill.wish }), owner ? editChip() : "");
+    sign.classList.remove("long", "longer");
+    if (wishSize(hill.wish)) sign.classList.add(wishSize(hill.wish));
     // 해돋이를 본 뒤에는 소원이 하늘로 올라가서 캐릭터 위에는 없다 (위쪽에 글로 남긴다)
     sign.hidden = !!hill.sunriseSeenAt;
     wishLine.hidden = !hill.sunriseSeenAt;
     const same = a.sameCount();
-    wishLine.textContent = isPopular(same)
-      ? `“${hill.wish}” · 모두의 소원에서 빛나고 있어요 ♥ ${same}`
-      : `“${hill.wish}” · 모두의 소원에 올라갔어요`;
+    wishLine.textContent = isPopular(same) ? `“${hill.wish}” ♥ ${same}` : `“${hill.wish}”`;
     figure.title = `${ch.name} · ${ch.meaning}`;
     el.classList.toggle("risen", !!hill.sunriseSeenAt);
   }
@@ -285,10 +299,9 @@ export function showHill(
       const row = h("div", { class: "sub-actions" });
       if (canSeeSunrise(hill)) {
         bottom.append(ctaRow(btn("해돋이 보러 가기", () => void playSunrise(), "btn sunrise-btn")));
-        row.append(btn("편지 더 받기", a.share, "link-btn"));
       } else if (hill.sunriseSeenAt) {
         bottom.append(ctaRow(btn(`받은 편지 보기 (${letterCount(hill)})`, () => void openMessages(false))));
-        row.append(btn("편지 더 받기", a.share, "link-btn"), h("span", { class: "dot", ariaHidden: "true", textContent: "·" }), btn("새 소원 빌기", a.newWish, "link-btn"));
+        row.append(btn("새 소원 빌기", a.newWish, "link-btn"));
       } else {
         bottom.append(ctaRow(btn("친구에게 응원받기", a.share)));
       }
@@ -620,7 +633,7 @@ export function showHill(
         { class: "mail-foot" },
         locked
           ? h("button", { class: "btn", type: "button", textContent: "응원 편지 부탁하기", onclick: click(a.share) })
-          : h("button", { class: "btn", type: "button", textContent: "고마운 친구들에게 인사하기", onclick: click(a.thank) }),
+          : h("button", { class: "btn", type: "button", textContent: "편지 더 받기", onclick: click(a.share) }),
       ),
     );
     room.addEventListener("overlay:dismiss", () => close());
@@ -778,6 +791,58 @@ export function showHill(
     else celebrate(was);
   }
 
+  /** 주인: 소원 글 고치기 (모두의 소원에 올라간 글도 같이 바뀐다) */
+  function openWishEdit(): void {
+    if (hill.sunriseSeenAt) return; // 편지를 받은 뒤에는 소원을 바꾸지 않는다 (새 소원 빌기로)
+    let close = () => {};
+    let saving = false;
+    const submit = async () => {
+      if (saving) return;
+      const r = checkWish(f.input.value);
+      if (!r.ok) return void (f.error.textContent = r.reason);
+      const wish = f.input.value.trim();
+      if (wish === hill.wish) return close();
+      saving = true;
+      saveBtn.disabled = true;
+      saveBtn.textContent = "수정하는 중…";
+      try {
+        hill = await a.editWish(wish);
+      } catch (e) {
+        f.error.textContent = (e as Error).message || "소원을 수정하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요";
+        saving = false;
+        saveBtn.disabled = false;
+        saveBtn.textContent = "수정하기";
+        return;
+      }
+      close();
+      renderAll();
+      toast("소원을 수정했어요");
+    };
+    const f = inputField({ value: hill.wish, max: WISH_MAX, placeholder: "예: 온 가족이 건강하기를", enterKeyHint: "done", onEnter: click(() => void submit()) });
+    const saveBtn = h("button", { class: "btn", textContent: "수정하기", onclick: click(() => void submit()) });
+    const el2 = h(
+      "section",
+      { class: "screen dim" },
+      h(
+        "div",
+        { class: "panel light" },
+        h("p", { class: "result-title", textContent: "소원 수정" }),
+        h("p", { class: "sub", textContent: "수정한 소원은 모두의 소원에도 바로 바뀌어요" }),
+        f.wrap,
+        f.error,
+        h(
+          "div",
+          { class: "actions" },
+          h("button", { class: "btn secondary", textContent: "닫기", onclick: click(() => close()) }),
+          saveBtn,
+        ),
+      ),
+    );
+    el2.addEventListener("overlay:dismiss", () => close());
+    close = pushOverlay(el2);
+    setTimeout(() => f.input.focus(), 50);
+  }
+
   function openCheerForm(): void {
     if (opts.self) return; // 내 우체통에는 응원을 쓰지 않는다
     let close = () => {};
@@ -854,7 +919,7 @@ export function showHill(
         { class: "panel light intro-card" },
         h("span", { class: "char-still" }, charImg(hill.character, 96)),
         h("p", { class: "intro-who", textContent: `${hill.nickname}님이 새해 소원을 빌었어요` }),
-        h("p", { class: "detail-wish", textContent: `“${hill.wish}”` }),
+        h("p", { class: `detail-wish ${wishSize(hill.wish)}`, textContent: `“${hill.wish}”` }),
         h("p", { class: "notice", textContent: `${ch.name} · ${ch.meaning}` }),
         h("p", { class: "sub", textContent: how }),
         hill.sunriseSeenAt ? null : h("p", { class: "intro-secret", textContent: whenOpens(hill) }),

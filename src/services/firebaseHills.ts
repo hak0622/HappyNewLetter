@@ -526,6 +526,36 @@ export class FirebaseHillStore implements HillStore {
     return null;
   }
 
+  async editWish(hillId: string, wish: string): Promise<Hill> {
+    const skyRef = doc(this.db, "sky", hillId);
+    // 모두의 소원에 올라간 소원이면 거기 글도 같은 묶음에서 바꾼다 (규칙이 두 글이 같은지 확인한다)
+    const onSky = await withTimeout(getDoc(skyRef), GET_TIMEOUT_MS).then((s) => s.exists());
+    const batch = writeBatch(this.db);
+    batch.update(this.hillRef(hillId), { wish });
+    if (onSky) batch.update(skyRef, { wish });
+    try {
+      await withTimeout(batch.commit(), GET_TIMEOUT_MS);
+    } catch (e) {
+      if (isDenied(e)) throw new Error("소원을 수정하지 못했어요. 내 우체통을 다시 불러온 뒤 시도해 주세요");
+      throw e;
+    }
+    // 기기에 저장해 둔 모두의 소원 목록에도 바로 반영한다 (다시 읽지 않고)
+    if (!this.sky) {
+      try {
+        const raw = await platform.storage.get(SKY_KEY);
+        if (raw) this.sky = JSON.parse(raw) as { at: number; full: number; list: Hill[] };
+      } catch {
+        /* 저장한 목록이 없으면 다음에 새로 읽는다 */
+      }
+    }
+    const item = this.sky?.list.find((h) => h.id === hillId);
+    if (item && this.sky) {
+      item.wish = wish;
+      void platform.storage.set(SKY_KEY, JSON.stringify(this.sky)).catch(() => {});
+    }
+    return this.after(hillId);
+  }
+
   async markSunriseSeen(hillId: string): Promise<Hill> {
     const hill = await this.get(hillId);
     if (!hill) throw new Error("우체통을 찾을 수 없어요");

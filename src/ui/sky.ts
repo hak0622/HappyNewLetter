@@ -1,5 +1,5 @@
 import { getCharacter, SELECTABLE, type CharacterId } from "../data/characters";
-import { CHEER_MAX, checkCheer } from "../services/filter";
+import { CHEER_MAX, checkCheer, wishSize } from "../services/filter";
 import { letterCount, opensText, type Hill } from "../services/hills";
 import type { SkyItem } from "../services/skyItems";
 import { charImg, h, toast } from "./dom";
@@ -383,7 +383,7 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
       h("button", { class: "detail-close", type: "button", textContent: "✕", ariaLabel: "닫기", onclick: click(() => close()) }),
       face,
       h("p", { class: "detail-nick", textContent: it.mine ? `${it.nickname} (나)` : it.nickname }),
-      h("p", { class: "detail-wish", textContent: it.wish }),
+      h("p", { class: `detail-wish ${wishSize(it.wish)}`, textContent: it.wish }),
       h("p", { class: "notice", textContent: meta.join(" · ") }),
       cheerBox,
       locked ? invite : null,

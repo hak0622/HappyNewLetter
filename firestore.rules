@@ -23,6 +23,7 @@ service cloud.firestore {
     // 공백만 있는 글은 안 된다
     function text(v, min, max) { return str(v, min, max) && v.trim().size() >= 1; }
     function hillPath(hillId) { return /databases/$(database)/documents/hills/$(hillId); }
+    function skyPath(hillId) { return /databases/$(database)/documents/sky/$(hillId); }
     function isCharacter(v) { return v in ['yangyang', 'beom', 'bokbok', 'dal']; }
     function keyPath(hillId) { return /databases/$(database)/documents/hills/$(hillId)/private/key; }
     // 열쇠: 예측할 수 없는 긴 글자 (앱은 43글자를 만든다)
@@ -38,7 +39,7 @@ service cloud.firestore {
         && request.resource.data.ownerUid == uid()
         && text(request.resource.data.nickname, 1, 8)
         && isCharacter(request.resource.data.character)
-        && text(request.resource.data.wish, 1, 20)
+        && text(request.resource.data.wish, 1, 50)
         && request.resource.data.goal in [0, 5, 10, 20]
         && request.resource.data.createdAt == request.time
         && request.resource.data.cheerCount == 0
@@ -50,6 +51,7 @@ service cloud.firestore {
       // 3) 주인: 받은 응원을 숨기면 개수를 1 내린다
       // 4) 친구: 자기 응원을 취소하면 개수를 1 내린다 (같은 묶음에서 숨기지 않은 자기 응원 문서를 지울 때만)
       // 5) 주인 되찾기: 같은 묶음에서 지금 열쇠를 내밀고(proof) 새 열쇠로 바꿀 때만 ownerUid를 나로 바꾼다
+      // 6) 주인: 소원 글 고치기 (해돋이를 보기 전에만). 모두의 소원에 올라가 있으면 같은 묶음에서 거기 글도 똑같이 바꿔야 한다
       allow update: if signedIn() && (
         (
           resource.data.ownerUid != uid()
@@ -85,6 +87,12 @@ service cloud.firestore {
           && exists(keyPath(hillId))
           && getAfter(keyPath(hillId)).data.by == uid()
           && getAfter(keyPath(hillId)).data.proof == get(keyPath(hillId)).data.secret
+        ) || (
+          resource.data.ownerUid == uid()
+          && changed().hasOnly(['wish'])
+          && resource.data.sunriseSeen == false
+          && text(request.resource.data.wish, 1, 50)
+          && (!exists(skyPath(hillId)) || getAfter(skyPath(hillId)).data.wish == request.resource.data.wish)
         )
       );
       allow delete: if false;
@@ -172,6 +180,7 @@ service cloud.firestore {
         && request.resource.data.reportCount == 0;
       // 신고: 신고 문서를 새로 만드는 묶음에서만 1 올린다
       // 주인 되찾기: 언덕 주인이 된 사람(위 hills 규칙 5)만 여기 주인도 나로 바꾼다
+      // 소원 고치기: 주인만, 같은 묶음에서 고친 언덕 글과 똑같을 때만 (위 hills 규칙 6)
       allow update: if signedIn() && (
         (
           changed().hasOnly(['reportCount'])
@@ -182,6 +191,11 @@ service cloud.firestore {
           changed().hasOnly(['ownerUid'])
           && request.resource.data.ownerUid == uid()
           && get(hillPath(hillId)).data.ownerUid == uid()
+        ) || (
+          changed().hasOnly(['wish'])
+          && resource.data.ownerUid == uid()
+          && getAfter(hillPath(hillId)).data.ownerUid == uid()
+          && request.resource.data.wish == getAfter(hillPath(hillId)).data.wish
         )
       );
       allow delete: if false;
