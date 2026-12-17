@@ -1,4 +1,5 @@
 import type { CharacterId } from "../data/characters";
+import { SEED_WISHES } from "../data/seedWishes";
 import type { Hill } from "./hills";
 
 /** 모두의 소원에 띄울 등불 목록 */
@@ -8,7 +9,9 @@ export interface SkyItem {
   wish: string;
   character: CharacterId;
   mine: boolean;
-  hill: Hill;
+  /** 준비한 소원(서버에 없음)이면 true, 그때는 hill이 없다 */
+  seed: boolean;
+  hill?: Hill;
 }
 
 /**
@@ -28,10 +31,11 @@ export function buildSkyItems(
     const isMine = hl.ownerKey === myKey || myIds.has(hl.id);
     // 예전 캐릭터 복복이의 소원은 모두의 소원에 띄우지 않는다 (내 소원은 그대로 보여 준다)
     if (hl.character === "bokbok" && !isMine) continue;
-    const item: SkyItem = { id: hl.id, nickname: hl.nickname, wish: hl.wish, character: hl.character, mine: isMine, hill: hl };
+    const item: SkyItem = { id: hl.id, nickname: hl.nickname, wish: hl.wish, character: hl.character, mine: isMine, seed: false, hill: hl };
     (item.mine ? mine : others).push(item);
   }
-  // 내 소원을 맨 앞(화면 위쪽)에, 다른 사람 소원은 섞어서
-  const rest = others.map((it) => ({ it, k: random() })).sort((x, y) => x.k - y.k).map(({ it }) => it);
+  const seeds = SEED_WISHES.map((s): SkyItem => ({ ...s, mine: false, seed: true }));
+  // 내 소원을 맨 앞(화면 위쪽)에, 다른 사람 소원과 준비한 소원은 섞어서
+  const rest = [...others, ...seeds].map((it) => ({ it, k: random() })).sort((x, y) => x.k - y.k).map(({ it }) => it);
   return [...mine, ...rest];
 }

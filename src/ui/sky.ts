@@ -116,7 +116,7 @@ export function showSky(items: SkyItem[], actions: SkyActions): void {
       hint.onclick = click(openSearch);
       return h("div", { class: "wall-mine" }, hint, openBtn);
     }
-    const n = letterCount(mine.hill);
+    const n = mine.hill ? letterCount(mine.hill) : 0;
     const main = h(
       "button",
       { class: "wall-mine-main", type: "button" },
@@ -134,7 +134,8 @@ export function showSky(items: SkyItem[], actions: SkyActions): void {
       "div",
       { class: "wall-head" },
       h("b", { textContent: "모두의 소원" }),
-      h("span", { class: "wall-total", innerHTML: `소원 <em>${items.length.toLocaleString("ko-KR")}</em>개 ✨` }),
+      // 준비한 소원은 세지 않는다 (실제로 빈 소원 수만)
+      h("span", { class: "wall-total", innerHTML: `소원 <em>${items.filter((it) => !it.seed).length.toLocaleString("ko-KR")}</em>개 ✨` }),
     ),
     mineBar,
   );
@@ -269,9 +270,10 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
   // 응원 칸: 다른 사람의 진짜 소원에만
   const cheerBox = h("div", { class: "detail-cheer" });
   // 내 소원도 우체통으로 갈 수 있게 둔다: 새 소원을 빈 뒤에도 예전 우체통의 편지를 여기서 다시 볼 수 있다
-  const visit = h(
+  const hill = it.hill;
+  const visit = !hill ? null : h(
     "button",
-    { class: "btn visit-btn", type: "button", onclick: click(() => (close(), actions.visit(it.hill))) },
+    { class: "btn visit-btn", type: "button", onclick: click(() => (close(), actions.visit(hill))) },
     h("span", { textContent: it.mine ? "내 우체통 보러 가기" : "우체통 보러 가기" }),
     h("span", { class: "visit-chevron", ariaHidden: "true", textContent: "›" }),
   );
@@ -286,8 +288,14 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
   );
   const renderCheer = () => {
     const hl = it.hill;
+    // 준비한 소원은 받을 사람이 없어서 응원 칸 대신 같은 소원(♡)을 권한다
+    if (!hl) {
+      return cheerBox.replaceChildren(
+        h("p", { class: "seed-note", innerHTML: "미리 준비한 소원이라 응원 편지를 받을 사람이 없어요.<br>왼쪽 위 ♡ 같은 소원으로 마음을 보태 주세요." }),
+      );
+    }
     // 위에 "응원 편지 보내기"나 "나도 소원 빌기" 같은 큰 버튼이 있으면 우체통 버튼은 연하게 (큰 빨간 버튼은 하나만)
-    visit.classList.toggle("secondary", !it.mine && (locked || !actions.hasCheered(hl.id)));
+    visit?.classList.toggle("secondary", !it.mine && (locked || !actions.hasCheered(hl.id)));
     if (it.mine) return cheerBox.replaceChildren();
     // 언덕이 없는 사람: 응원 칸은 한 줄로 잠가서 보여 주고, 아래 안내는 "내 소원"을 빌고 싶게 만든다
     if (locked) {
@@ -352,9 +360,9 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
 
   const ch = getCharacter(it.character);
   const meta: string[] = [`${ch.name} · ${ch.meaning}`];
-  if (letterCount(it.hill) > 0) meta.push(`응원 편지 ${letterCount(it.hill)}통`);
+  if (it.hill && letterCount(it.hill) > 0) meta.push(`응원 편지 ${letterCount(it.hill)}통`);
   const report =
-    !it.mine
+    hill && !it.mine
       ? h("button", {
           class: "report-link",
           type: "button",
@@ -362,7 +370,7 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
             const sure = await confirmDialog({ title: "이 소원을 신고할까요?", ok: "신고하기", cancel: "그대로 두기" });
             if (!sure) return;
             close();
-            await actions.report(it.hill);
+            await actions.report(hill);
             toast("신고했어요. 이 소원은 더 이상 보이지 않아요");
           }),
         })

@@ -2910,3 +2910,16 @@ button {
 .hill .wish-sign.editable {
   margin-top: 12px;
 }
+
+/* 준비한 소원: 응원 칸 대신 짧은 안내 */
+.seed-note {
+  margin: 4px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f6f0ee;
+  color: #6b6382;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+  word-break: keep-all;
+}

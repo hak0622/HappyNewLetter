@@ -94,15 +94,23 @@ describe("내 해돋이 언덕", () => {
 });
 
 describe("모두의 하늘", () => {
-  it("내 소원이 맨 앞에 오고, 미리 준비한 소원은 없다", () => {
+  it("내 소원이 맨 앞에 오고, 준비한 소원 5개가 섞인다", () => {
     const now = Date.now();
     const mine = { ...base, id: "m", createdAt: now, cheers: [], sunriseSeenAt: now };
     const other = { ...base, ownerKey: "x", id: "o", createdAt: now, cheers: [], sunriseSeenAt: now };
     const toad = { ...base, ownerKey: "y", id: "t", character: "bokbok" as const, createdAt: now, cheers: [], sunriseSeenAt: now };
     const items = buildSkyItems([other, toad, mine], "owner", () => 0.5);
     expect(items[0]).toMatchObject({ id: "m", mine: true });
-    expect(items.some((i) => i.id === "o")).toBe(true);
-    expect(items).toHaveLength(2);
+    expect(items.some((i) => i.id === "o" && !i.seed)).toBe(true);
+    const seeds = items.filter((i) => i.seed);
+    expect(seeds).toHaveLength(5);
+    // 준비한 소원은 주인(우체통)이 없고, 서버 규칙이 허락하는 id 모양이다
+    for (const it of seeds) {
+      expect(it.hill).toBeUndefined();
+      expect(it.mine).toBe(false);
+      expect(it.id).toMatch(/^seed-(yangyang|beom|bokbok|dal)-[0-9]{1,3}$/);
+    }
+    expect(items).toHaveLength(7);
     expect(items.some((i) => i.character === "bokbok")).toBe(false);
   });
 });
