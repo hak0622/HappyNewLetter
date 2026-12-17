@@ -1747,6 +1747,9 @@ button {
 .hill .wish-sign {
   max-width: 230px;
   margin-bottom: 14px;
+  /* 긴 소원으로 말풍선이 넓어져도 캐릭터 칸은 넓어지지 않게 한다.
+     (칸이 넓어지면 우체통이 오른쪽으로 밀려 폰 화면 밖으로 잘린다) 말풍선은 캐릭터 위 가운데에 그대로 뜬다 */
+  margin-inline: -70px;
   padding: 12px 18px;
   border: none;
   border-radius: 18px;
@@ -2854,6 +2857,14 @@ button {
   max-width: 270px;
   padding: 10px 16px;
   font-size: 14px;
+}
+/* 아주 좁은 폰(320px)에서는 긴 말풍선이 화면 왼쪽 밖으로 나가지 않게 폭을 줄인다 */
+@media (max-width: 359px) {
+  .hill .wish-sign,
+  .hill .wish-sign.long,
+  .hill .wish-sign.longer {
+    max-width: 224px;
+  }
 }
 .detail-wish.long {
   font-size: 18px;
