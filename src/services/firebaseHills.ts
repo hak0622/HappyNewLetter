@@ -81,7 +81,7 @@ function toGoal(v: unknown): Goal {
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("서버에 연결하지 못했어요")), ms);
+    const timer = setTimeout(() => reject(new Error("인터넷 연결이 불안정해요. 잠시 후 다시 시도해 주세요")), ms);
     p.then(
       (v) => (clearTimeout(timer), resolve(v)),
       (e) => (clearTimeout(timer), reject(e)),
@@ -312,7 +312,7 @@ export class FirebaseHillStore implements HillStore {
         };
         const timer = setTimeout(() => {
           live.waiters = live.waiters.filter((w) => w !== waiter);
-          reject(new Error("서버에 연결하지 못했어요"));
+          reject(new Error("인터넷 연결이 불안정해요. 잠시 후 다시 시도해 주세요"));
         }, GET_TIMEOUT_MS);
         live.waiters.push(waiter);
       });

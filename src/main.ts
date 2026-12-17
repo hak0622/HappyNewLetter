@@ -396,7 +396,7 @@ async function goSky(back: () => void): Promise<void> {
         const now = prefs().sameIds;
         void updatePrefs({ sameIds: on ? now.filter((x) => x !== id) : [...now, id] });
         sameCounts[id] = Math.max(0, (sameCounts[id] ?? 0) + (on ? -1 : 1));
-        toast("같은 소원을 저장하지 못했어요. 잠시 후 다시 눌러 주세요");
+        toast("같은 소원을 저장하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요");
       });
       return on;
     },

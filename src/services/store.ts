@@ -18,8 +18,9 @@ export async function initStore(): Promise<string> {
   const useServer = firebaseEnabled && (!import.meta.env.DEV || devFlag("emu") || devFlag("prod"));
   if (useServer) {
     if (import.meta.env.DEV && devFlag("prod")) console.warn("[해맞이 소원] ?prod: 실제 서버에 저장해요. 출시된 앱에 그대로 보여요");
-    const [{ firebase, signIn }, { FirebaseHillStore }] = await Promise.all([import("./firebase"), import("./firebaseHills")]);
+    const [{ firebase, signIn, reconnectOnResume }, { FirebaseHillStore }] = await Promise.all([import("./firebase"), import("./firebaseHills")]);
     const uid = await signIn();
+    reconnectOnResume();
     hills = new FirebaseHillStore(firebase().db, () => uid);
     usingFirebase = true;
     return uid;
