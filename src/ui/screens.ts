@@ -59,11 +59,19 @@ export function click(fn: () => void): () => void {
 /* ---------------- 키보드 대응 ---------------- */
 if (window.visualViewport) {
   const vv = window.visualViewport;
+  // 아이폰은 키보드가 올라오면 입력칸이 보이게 화면 전체를 위로 밀어 올린다(vv.offsetTop).
+  // 그 상태에서 창을 위에 붙이면 두 번 올라가 윗부분이 잘린다 → 키보드 위에 보이는 영역(위치·높이)에 화면을 맞춘다
+  const root = document.documentElement;
   const onResize = () => {
     const keyboardOpen = vv.height < window.innerHeight * 0.78;
+    root.style.setProperty("--vv-top", `${Math.max(0, vv.offsetTop)}px`);
+    root.style.setProperty("--vv-h", `${vv.height}px`);
     document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("keyboard", keyboardOpen));
   };
   vv.addEventListener("resize", onResize);
+  vv.addEventListener("scroll", onResize);
+  // 키보드가 열린 채로 새 창(수정·응원 쓰기)이 뜨면 그 창에도 바로 맞춘다
+  new MutationObserver(onResize).observe(document.getElementById("app") ?? document.body, { childList: true });
 }
 
 export function inputField(opts: {

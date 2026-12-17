@@ -215,6 +215,17 @@ button {
   align-items: flex-start;
 }
 
+/* 입력 창(수정·응원 쓰기 같은 덮는 창, 닉네임·소원 입력 화면)만 키보드 위 보이는 영역에 맞춘다.
+   뒤에 깔린 우체통 화면은 크기를 바꾸지 않는다 (배경 그림이 흔들리지 않게) */
+.screen.dim.keyboard,
+.screen.snow.keyboard {
+  top: var(--vv-top, 0px);
+  bottom: auto;
+  height: var(--vv-h, 100%);
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
 .panel {
   width: 100%;
   max-height: 100%;
