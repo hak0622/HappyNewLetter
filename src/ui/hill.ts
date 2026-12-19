@@ -16,7 +16,7 @@ import {
 } from "../services/hills";
 import { platform } from "../platform";
 import { isPopular } from "../services/sameWish";
-import { charImg, h, toast } from "./dom";
+import { charImg, h, toast, reason } from "./dom";
 import { click, confirmDialog, inputField, mountBase, pushOverlay } from "./screens";
 
 /**
@@ -44,6 +44,8 @@ export interface HillViewActions {
   loadAll(): Promise<Hill>;
   /** 이 소원의 "같은 소원" 개수 */
   sameCount(): number;
+  /** 내용을 못 받아 온 편지를 다시 읽는다 */
+  readMessage(c: Cheer): Promise<string>;
   /** 개발용: 가짜 친구 응원 추가 */
   fakeCheer?(): Promise<Hill>;
 }
@@ -352,7 +354,7 @@ export function showHill(
       renderAll();
       toast("응원을 취소했어요");
     } catch (e) {
-      toast((e as Error).message || "응원을 취소하지 못했어요. 잠시 후 다시 시도해 주세요");
+      toast(reason(e, "응원을 취소하지 못했어요. 잠시 후 다시 시도해 주세요"));
     }
   }
 
@@ -485,6 +487,18 @@ export function showHill(
     el2.addEventListener("overlay:dismiss", () => close());
     close = pushOverlay(el2);
     fitPaperText(msgEl);
+    if (c.message) return;
+    // 인터넷 문제로 내용을 못 받아 온 편지: 빈 종이로 두지 않고 다시 읽는다
+    msgEl.textContent = "편지를 불러오고 있어요…";
+    a.readMessage(c).then(
+      (text) => {
+        c.message = text;
+        msgEl.textContent = text;
+        msgEl.parentElement?.setAttribute("aria-label", `${c.nickname}님이 보낸 편지: ${text}`);
+        fitPaperText(msgEl);
+      },
+      () => (msgEl.textContent = "편지를 불러오지 못했어요. 닫고 다시 눌러 주세요"),
+    );
   }
 
   /**
@@ -679,43 +693,54 @@ export function showHill(
     // 1) 해가 떠오른다
     el.classList.add("rising");
     // 뒷모습 그림이 있으면 캐릭터가 돌아서서 해 쪽으로 걸어간다. 없으면 제자리에서 기뻐서 폴짝 뛴다
-    const comeBack = await walkToSun();
-    if (!comeBack) {
-      figure.classList.add("cheer");
-      await wait(3000);
-      figure.classList.remove("cheer");
+    let sunriseError: unknown;
+    try {
+      const comeBack = await walkToSun();
+      if (!comeBack) {
+        figure.classList.add("cheer");
+        await wait(3000);
+        figure.classList.remove("cheer");
+      }
+      await wait(300);
+      // 2) 편지가 하나씩 반짝이며 열린다
+      const lanterns = [...strings.querySelectorAll<HTMLElement>(".letter:not(.empty)")];
+      for (const l of lanterns) {
+        l.classList.add("lit", "pop");
+        await wait(Math.max(90, 900 / lanterns.length));
+      }
+      await wait(500);
+      // 해 속으로 들어갔던 캐릭터가 제자리로 돌아온다
+      await comeBack?.();
+      // 3) 내 소원이 모두의 소원으로 올라간다
+      //    (캐릭터 위 팻말 그 자체가 날아간다. 복사본을 만들지 않는다)
+      sign.classList.add("flying");
+      const fly = sign.animate(
+        [
+          { transform: "translateY(0) scale(1)", opacity: 1 },
+          { transform: "translateY(-60px) scale(1.08)", opacity: 1, offset: 0.3 },
+          { transform: "translateY(-110vh) scale(0.5)", opacity: 0 },
+        ],
+        { duration: 2200, easing: "ease-in", fill: "forwards" },
+      );
+      await fly.finished;
+      sign.hidden = true;
+      fly.cancel();
+      sign.classList.remove("flying");
+    } catch (e) {
+      // 움직임을 지원하지 않는 폰이어도 편지는 열려야 한다 → 그림만 제자리로 돌리고 계속한다
+      console.error(e);
+      stage.classList.remove("walking");
+      figure.className = "figure";
+      figure.replaceChildren(charImg(hill.character, 132));
     }
-    await wait(300);
-    // 2) 편지가 하나씩 반짝이며 열린다
-    const lanterns = [...strings.querySelectorAll<HTMLElement>(".letter:not(.empty)")];
-    for (const l of lanterns) {
-      l.classList.add("lit", "pop");
-      await wait(Math.max(90, 900 / lanterns.length));
-    }
-    await wait(500);
-    // 해 속으로 들어갔던 캐릭터가 제자리로 돌아온다
-    await comeBack?.();
-    // 3) 내 소원이 모두의 소원으로 올라간다
-    //    (캐릭터 위 팻말 그 자체가 날아간다. 복사본을 만들지 않는다)
-    sign.classList.add("flying");
-    const fly = sign.animate(
-      [
-        { transform: "translateY(0) scale(1)", opacity: 1 },
-        { transform: "translateY(-60px) scale(1.08)", opacity: 1, offset: 0.3 },
-        { transform: "translateY(-110vh) scale(0.5)", opacity: 0 },
-      ],
-      { duration: 2200, easing: "ease-in", fill: "forwards" },
-    );
-    await fly.finished;
-    sign.hidden = true;
-    fly.cancel();
-    sign.classList.remove("flying");
     let ok = true;
     try {
       hill = await saving;
-    } catch {
+    } catch (e) {
       ok = false;
+      sunriseError = e;
     }
+    if (!el.isConnected) return; // 연출 중에 다른 화면으로 갔다
     el.classList.remove("rising");
     top.classList.remove("fade");
     busy = false;
@@ -723,7 +748,7 @@ export function showHill(
       // 서버에 기록하지 못했으면 해돋이 전으로 되돌려 다시 누를 수 있게 한다
       sign.hidden = false;
       renderAll();
-      toast("해돋이를 저장하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요", 3500);
+      toast(reason(sunriseError, "해돋이를 저장하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요"), 3500);
       return;
     }
     renderAll();

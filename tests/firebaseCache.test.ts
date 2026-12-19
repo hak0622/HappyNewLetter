@@ -14,7 +14,7 @@ vi.mock("../src/platform", () => ({
     },
   },
 }));
-vi.mock("../src/services/ownerKeys", () => ({}));
+vi.mock("../src/services/ownerKeys", () => ({ newSecret: () => "s", addSecret: async () => {} }));
 
 class Ts {
   constructor(public ms: number) {}
@@ -39,6 +39,12 @@ const snapOf = (d: CheerDoc) => ({
   data: () => ({ nickname: d.id, createdAt: new Ts(d.at), hidden: !!d.hidden }),
 });
 const calls: string[] = [];
+/** 이만큼의 서버 읽기가 "인터넷 끊김"으로 실패한다 */
+let offline = 0;
+/** 쓰기(commit)를 부를 때마다 앞에서부터 하나씩 쓴다. 비면 성공 */
+let commits: (() => Promise<void>)[] = [];
+/** 서버 문서 하나 읽기의 답 (없으면 없는 문서) */
+let serverDocs: Record<string, Record<string, unknown>> = {};
 const subs: { ref: { kind: string; path: string }; next: (s: unknown) => void; err: (e: unknown) => void }[] = [];
 
 vi.mock("firebase/firestore", () => ({
@@ -50,7 +56,12 @@ vi.mock("firebase/firestore", () => ({
   where: (field: string, op: string, value: unknown) => ({ where: [field, op, value] }),
   orderBy: () => ({}),
   limit: (n: number) => ({ limit: n }),
-  getDocs: async (q: { path: string; parts?: { where?: [string, string, unknown] }[] }) => {
+  getDocsFromServer: async (q: { path: string; parts?: { where?: [string, string, unknown] }[] }) => {
+    if (offline > 0) {
+      offline--;
+      calls.push("offline");
+      throw Object.assign(new Error("client is offline"), { code: "unavailable" });
+    }
     const w = q.parts?.find((p) => p.where)?.where;
     if (q.path === "sky") {
       calls.push(w ? "sky-new" : "sky-all");
@@ -81,6 +92,7 @@ vi.mock("firebase/firestore", () => ({
     if (!cachedCheers) throw new Error("캐시 없음");
     return { size: cachedCheers.length, docs: cachedCheers.map(snapOf) };
   },
+  getDocFromServer: async (ref: { path: string }) => ({ exists: () => ref.path in serverDocs, data: () => serverDocs[ref.path] }),
   getDocFromCache: async () => {
     throw new Error("캐시 없음");
   },
@@ -88,7 +100,7 @@ vi.mock("firebase/firestore", () => ({
     subs.push({ ref, next, err });
     return () => {};
   },
-  writeBatch: () => ({ set() {}, update() {}, delete() {}, commit: async () => {} }),
+  writeBatch: () => ({ set() {}, update() {}, delete() {}, commit: () => commits.shift()?.() ?? Promise.resolve() }),
   increment: (n: number) => n,
   serverTimestamp: () => null,
 }));
@@ -100,6 +112,9 @@ describe("서버 읽기 캐시", () => {
   beforeEach(() => {
     store.clear();
     calls.length = 0;
+    offline = 0;
+    commits = [];
+    serverDocs = {};
     now = 1_000_000;
     vi.spyOn(Date, "now").mockImplementation(() => now);
     skyDocs = Array.from({ length: 5 }, (_, i) => ({ id: "s" + i, at: 1000 + i }));
@@ -206,5 +221,100 @@ describe("서버 읽기 캐시", () => {
     // 2) 서버가 "없음(권한 없음)"이라고 답한다
     hillSub.err({ code: "permission-denied" });
     expect(gone).toBe(1);
+  });
+
+  const denied = () => Promise.reject(Object.assign(new Error("Missing or insufficient permissions."), { code: "permission-denied" }));
+  const HILL = { id: "h", ownerKey: "other", nickname: "n", character: "dal", wish: "w", goal: 0, createdAt: 1, cheers: [], cheerTotal: 0 };
+
+  it("인터넷이 끊겼을 때: 잠깐이면 다시 묻고, 계속이면 저장해 둔 목록을 보여 준다 (빈 목록을 저장하지 않는다)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const run = async <T>(p: Promise<T>) => {
+        p.catch(() => {});
+        await vi.advanceTimersByTimeAsync(2000);
+        return p;
+      };
+      offline = 1; // 앱이 막 돌아온 순간
+      const a = make();
+      expect(await run(a.listSky())).toHaveLength(5);
+      now += 31 * 60_000;
+      offline = 2; // 계속 끊김
+      expect(await run(a.listSky())).toHaveLength(5);
+      // 저장해 둔 것도 없으면 빈 화면 대신 오류
+      store.clear();
+      offline = 2;
+      await expect(run(make().listSky())).rejects.toThrow();
+      expect(store.get("skyCache")).toBeUndefined();
+      // 하트 수도 0으로 저장하지 않는다
+      offline = 2;
+      await run(a.sameCounts(["s1"]));
+      expect(await run(a.sameCounts(["s1"]))).toEqual({ s1: 3 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("방금 만든 내 소원은 저장해 둔 목록이 있어도 모두의 소원에 바로 보인다", async () => {
+    const a = make();
+    await a.listSky();
+    await a.create({ ownerKey: "me", nickname: "n", character: "dal", wish: "w", goal: 0 });
+    skyDocs.push({ id: "mine", at: 9000 });
+    expect((await a.listSky())[0].id).toBe("mine");
+  });
+
+  it("편지 보내기가 시간 초과된 뒤 다시 누르면, 새로 쓰지 않고 앞서 보낸 편지를 기다린다", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const a = make();
+      vi.spyOn(a, "get").mockResolvedValue(HILL as never);
+      let arrive = () => {};
+      let sent = 0;
+      commits = [() => (sent++, new Promise<void>((r) => (arrive = r)))];
+      const first = a.addCheer("h", { fromKey: "me", nickname: "나", message: "힘내" });
+      first.catch(() => {});
+      await vi.advanceTimersByTimeAsync(13_000);
+      await expect(first).rejects.toThrow("인터넷 연결이 불안정해요");
+      arrive();
+      await expect(a.addCheer("h", { fromKey: "me", nickname: "나", message: "힘내" })).resolves.toBeTruthy();
+      expect(sent).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("1월 1일 0시: 폰 시계가 몇 초 빨라 서버가 거절해도 조금 뒤 다시 보내 편지를 연다", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const a = make();
+      vi.spyOn(a, "get").mockResolvedValue({ ...HILL, ownerKey: "me" } as never);
+      commits = [denied, denied];
+      const ok = a.markSunriseSeen("h");
+      await vi.advanceTimersByTimeAsync(5000);
+      await expect(ok).resolves.toBeTruthy();
+      // 정말 아직이면 "인터넷" 탓을 하지 않고 이유를 알려 준다
+      commits = Array.from({ length: 5 }, () => denied);
+      const no = a.markSunriseSeen("h");
+      no.catch(() => {});
+      await vi.advanceTimersByTimeAsync(9000);
+      await expect(no).rejects.toThrow("아직 1월 1일 0시가 되지 않았어요");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("같은 소원: 서버가 이미 눌린 상태라 거절하면 성공으로 본다", async () => {
+    const a = make();
+    commits = [denied, denied];
+    serverDocs["same/s1/by/me"] = {};
+    await expect(a.setSame("s1", true)).resolves.toBeUndefined();
+    delete serverDocs["same/s1/by/me"];
+    await expect(a.setSame("s1", true)).rejects.toBeTruthy();
+  });
+
+  it("편지 내용을 못 받아 왔으면 한 통만 다시 읽고, 빈 내용은 오류로 알린다", async () => {
+    const a = make();
+    serverDocs["hills/h/messages/c1"] = { message: "새해 복 많이 받아" };
+    expect(await a.readMessage("h", "c1")).toBe("새해 복 많이 받아");
+    await expect(a.readMessage("h", "c2")).rejects.toThrow("편지 내용을 찾을 수 없어요");
   });
 });

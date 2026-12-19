@@ -2,10 +2,10 @@ import {
   collection,
   doc,
   documentId,
-  getDoc,
   getDocFromCache,
-  getDocs,
+  getDocFromServer,
   getDocsFromCache,
+  getDocsFromServer,
   increment,
   limit,
   onSnapshot,
@@ -18,8 +18,10 @@ import {
   where,
   writeBatch,
   type DocumentData,
+  type DocumentReference,
   type DocumentSnapshot,
   type Firestore,
+  type Query,
   type QuerySnapshot,
 } from "firebase/firestore";
 import { isCharacterId } from "../data/characters";
@@ -65,6 +67,9 @@ const CACHE_MS = 5 * 60_000;
 const KEEP_MS = 60_000;
 /** 언덕을 처음 불러올 때 이 시간 안에 답이 없으면 연결 실패로 본다 */
 const GET_TIMEOUT_MS = 12_000;
+/** 해돋이를 서버가 "아직"이라고 거절하면 이만큼 쉬었다가 몇 번 더 보낸다 */
+const SUNRISE_RETRIES = 4;
+const SUNRISE_RETRY_MS = 2_000;
 /** 같은 소원 개수는 덤이라 오래 기다리지 않는다 */
 const SAME_TIMEOUT_MS = 4_000;
 /** Firestore "in" 조건에 한 번에 넣을 수 있는 개수 */
@@ -92,6 +97,23 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 function isDenied(e: unknown): boolean {
   return (e as { code?: string })?.code === "permission-denied";
 }
+
+/**
+ * 서버에서 읽는다. 기본 읽기(getDocs)는 인터넷이 잠깐 끊긴 순간이면 실패하지 않고 "0개"를 돌려준다.
+ * 그러면 모두의 소원이 텅 비어 보이고 편지가 빈 종이로 열려서, 꼭 서버 답만 받는다.
+ * 앱이 뒤로 갔다 온 직후에는 연결을 새로 맺는 중이라 한 번은 조금 뒤 다시 묻는다
+ */
+async function retryOnce<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (e) {
+    if ((e as { code?: string })?.code !== "unavailable") throw e;
+    await new Promise((r) => setTimeout(r, 800));
+    return read();
+  }
+}
+const readDocs = (q: Query<DocumentData>) => withTimeout(retryOnce(() => getDocsFromServer(q)), GET_TIMEOUT_MS);
+const readDoc = (ref: DocumentReference<DocumentData>) => withTimeout(retryOnce(() => getDocFromServer(ref)), GET_TIMEOUT_MS);
 
 /** 언덕 하나의 실시간 구독 (언덕 문서 + 응원 목록) */
 interface Live {
@@ -168,16 +190,16 @@ export class FirebaseHillStore implements HillStore {
   }
 
   /**
-   * 읽을 수 있는 메시지만, 아직 안 읽은 것만 읽는다.
-   * 주인은 해돋이 뒤에 전부, 응원한 사람은 자기 것.
+   * 읽을 수 있는 메시지만, 아직 안 읽은 것만 읽는다 (주인이 해돋이를 본 뒤에만).
+   * 응원한 사람의 화면에는 편지 내용이 나오지 않으므로 읽지 않는다
    */
   private async readMessages(hillId: string, ownerUid: string, sunriseSeen: boolean, cheerIds: string[]): Promise<Map<string, string>> {
     let known = this.messages.get(hillId);
     if (!known) this.messages.set(hillId, (known = new Map()));
     const me = this.uid();
     const opened = ownerUid === me && sunriseSeen;
-    const want = opened ? cheerIds : cheerIds.includes(me) ? [me] : [];
-    let missing = want.filter((id) => !known.has(id));
+    if (!opened) return known;
+    let missing = cheerIds.filter((id) => !known.has(id));
     if (missing.length === 0) return known;
     const remember = (id: string, message: unknown) => known.set(id, String(message ?? ""));
     // 편지 내용은 바뀌지 않는다 → 앱을 다시 켜도 기기에 남아 있는 것은 서버에서 다시 읽지 않는다
@@ -188,24 +210,26 @@ export class FirebaseHillStore implements HillStore {
     missing = missing.filter((id) => !known.has(id));
     if (missing.length === 0) return known;
     try {
-      if (!opened) {
-        // 응원한 사람은 자기 메시지 하나만
-        const m = await getDoc(doc(this.db, "hills", hillId, "messages", me));
-        remember(me, m.exists() ? m.data().message : "");
-      } else {
-        const chunks: string[][] = [];
-        for (let i = 0; i < missing.length; i += IN_MAX) chunks.push(missing.slice(i, i + IN_MAX));
-        const snaps = await withTimeout(
-          Promise.all(chunks.map((c) => getDocs(query(collection(this.db, "hills", hillId, "messages"), where(documentId(), "in", c))))),
-          GET_TIMEOUT_MS,
-        );
-        for (const id of missing) remember(id, "");
-        for (const snap of snaps) snap.forEach((m) => remember(m.id, m.data().message));
-      }
+      const chunks: string[][] = [];
+      for (let i = 0; i < missing.length; i += IN_MAX) chunks.push(missing.slice(i, i + IN_MAX));
+      const snaps = await Promise.all(chunks.map((c) => readDocs(query(collection(this.db, "hills", hillId, "messages"), where(documentId(), "in", c)))));
+      for (const snap of snaps) snap.forEach((m) => remember(m.id, m.data().message));
     } catch {
-      // 해돋이를 막 눌러 서버에 아직 반영 전이면 막힐 수 있다 → 기억하지 않고 다음에 다시 읽는다
+      // 해돋이를 막 눌러 서버에 아직 반영 전이거나 인터넷이 끊겼다 → 기억하지 않는다. 편지를 누르면 readMessage로 다시 읽는다
     }
     return known;
+  }
+
+  async readMessage(hillId: string, cheerId: string): Promise<string> {
+    const known = this.messages.get(hillId)?.get(cheerId);
+    if (known) return known;
+    const m = await readDoc(doc(this.db, "hills", hillId, "messages", cheerId));
+    const message = String(m.data()?.message ?? "");
+    if (!message) throw new Error("편지 내용을 찾을 수 없어요");
+    const all = this.messages.get(hillId) ?? new Map<string, string>();
+    all.set(cheerId, message);
+    this.messages.set(hillId, all);
+    return message;
   }
 
   /** 구독의 최신 값으로 언덕을 만든다 (메시지는 필요한 것만 새로 읽는다) */
@@ -243,7 +267,9 @@ export class FirebaseHillStore implements HillStore {
     for (const w of live.waiters.splice(0)) (isDenied(e) ? w.resolve(null) : w.reject(e));
     // 기기에 남은 예전 값으로 화면을 이미 띄웠어도, 서버에서 지워졌으면 알린다
     const gone = isDenied(e) ? [...live.gone] : [];
-    this.close(hillId);
+    // 그사이 새로 연 구독이 있으면 그것은 끊지 않는다
+    if (this.live.get(hillId) === live) this.close(hillId);
+    else live.stop();
     live.hill = null;
     for (const g of gone) g();
   }
@@ -344,7 +370,7 @@ export class FirebaseHillStore implements HillStore {
     if (recent && recent.size < RECENT_CHEERS) return hill;
     const cheers = collection(this.db, "hills", hillId, "cheers");
     const readAll = async () => {
-      const snap = await withTimeout(getDocs(cheers), GET_TIMEOUT_MS);
+      const snap = await readDocs(cheers);
       return new Map<string, DocumentSnapshot<DocumentData>>(snap.docs.map((d) => [d.id, d]));
     };
     let all = this.allCheers.get(hillId);
@@ -364,13 +390,13 @@ export class FirebaseHillStore implements HillStore {
         const t = d.get("createdAt");
         if (t instanceof Timestamp && (!newest || t.toMillis() > newest.toMillis())) newest = t;
       }
-      const snap = await withTimeout(getDocs(newest ? query(cheers, where("createdAt", ">", newest)) : cheers), GET_TIMEOUT_MS);
+      const snap = await readDocs(newest ? query(cheers, where("createdAt", ">", newest)) : cheers);
       for (const d of snap.docs) all.set(d.id, d);
     }
     const mergeRecent = (m: Map<string, DocumentSnapshot<DocumentData>>) => {
       if (!recent) return;
       // 최근 목록은 구독으로 늘 최신이다: 그 안의 숨김·취소를 반영한다
-      const oldest = recent.docs.at(-1)?.get("createdAt");
+      const oldest = recent.docs[recent.docs.length - 1]?.get("createdAt");
       if (oldest instanceof Timestamp) {
         for (const [id, d] of m) {
           const t = d.get("createdAt");
@@ -411,6 +437,7 @@ export class FirebaseHillStore implements HillStore {
     if (pending?.key === key) {
       await withTimeout(pending.done, GET_TIMEOUT_MS);
       this.pendingCreate = null;
+      this.skyStale ??= "new";
       return made(pending.id);
     }
     const ref = doc(collection(this.db, "hills"));
@@ -441,11 +468,25 @@ export class FirebaseHillStore implements HillStore {
     });
     await withTimeout(done, GET_TIMEOUT_MS);
     this.pendingCreate = null;
+    this.skyStale ??= "new"; // 방금 만든 내 소원이 모두의 소원에 바로 보이게 (저장해 둔 목록은 5분 전 것일 수 있다)
     return made(ref.id);
   }
 
+  /** 시간 초과로 "실패"라고 알렸지만 인터넷이 돌아오면 보내질 편지 (언덕 id → 편지) */
+  private pendingCheers = new Map<string, { message: string; done: Promise<void> }>();
+
   async addCheer(hillId: string, cheer: Omit<Cheer, "id" | "createdAt">): Promise<Hill> {
     const me = this.uid();
+    // 다시 누르면 새로 쓰지 않고 앞서 보낸 편지를 기다린다 (안 그러면 보내지는 중인데 "이미 보냈어요"라고 나온다)
+    const pending = this.pendingCheers.get(hillId);
+    if (pending) {
+      await withTimeout(pending.done, GET_TIMEOUT_MS).catch((e) => {
+        throw isDenied(e) ? new Error("편지를 보내지 못했어요. 다시 눌러 주세요") : e;
+      });
+      this.pendingCheers.delete(hillId);
+      if (pending.message !== cheer.message) throw new Error("앞서 쓴 편지가 이미 전해졌어요. 바꾸려면 응원을 취소하고 다시 써 주세요");
+      return this.after(hillId);
+    }
     const current = await this.get(hillId);
     if (!current) throw new Error("우체통을 찾을 수 없어요");
     if (current.ownerKey === me) throw new Error("내 우체통에는 편지를 보낼 수 없어요");
@@ -454,17 +495,17 @@ export class FirebaseHillStore implements HillStore {
     batch.set(doc(this.db, "hills", hillId, "cheers", me), { nickname: cheer.nickname, createdAt: serverTimestamp(), hidden: false });
     batch.set(doc(this.db, "hills", hillId, "messages", me), { message: cheer.message });
     batch.update(this.hillRef(hillId), { cheerCount: increment(1) });
+    const done = batch.commit();
+    this.pendingCheers.set(hillId, { message: cheer.message, done });
+    done.catch(() => this.pendingCheers.delete(hillId)); // 서버가 거절했으면 기다릴 편지가 없다
     try {
       // 인터넷이 끊겨 있으면 쓰기가 끝나지 않고 기다리기만 한다 → 정해진 시간 안에 답이 없으면 실패로 본다
-      await withTimeout(batch.commit(), GET_TIMEOUT_MS);
+      await withTimeout(done, GET_TIMEOUT_MS);
     } catch (e) {
       if (isDenied(e)) throw new Error("편지를 보내지 못했어요. 이미 보낸 편지가 있는지 확인해 주세요");
       throw e;
     }
-    // 내가 쓴 메시지는 다시 읽지 않아도 안다
-    const known = this.messages.get(hillId) ?? new Map<string, string>();
-    known.set(me, cheer.message);
-    this.messages.set(hillId, known);
+    this.pendingCheers.delete(hillId);
     return this.after(hillId);
   }
 
@@ -481,7 +522,7 @@ export class FirebaseHillStore implements HillStore {
       if (isDenied(e)) throw new Error("응원을 취소하지 못했어요");
       throw e;
     }
-    this.messages.get(hillId)?.delete(me);
+    this.pendingCheers.delete(hillId);
     return this.after(hillId);
   }
 
@@ -529,7 +570,10 @@ export class FirebaseHillStore implements HillStore {
   async editWish(hillId: string, wish: string): Promise<Hill> {
     const skyRef = doc(this.db, "sky", hillId);
     // 모두의 소원에 올라간 소원이면 거기 글도 같은 묶음에서 바꾼다 (규칙이 두 글이 같은지 확인한다)
-    const onSky = await withTimeout(getDoc(skyRef), GET_TIMEOUT_MS).then((s) => s.exists());
+    const sky = await readDoc(skyRef);
+    const onSky = sky.exists();
+    // 주인을 되찾을 때 모두의 소원 쪽 주인만 못 바꿨으면 지금 바꾼다 (안 그러면 소원을 영영 고칠 수 없다)
+    if (onSky && sky.data().ownerUid !== this.uid()) await withTimeout(updateDoc(skyRef, { ownerUid: this.uid() }), GET_TIMEOUT_MS).catch(() => {});
     const batch = writeBatch(this.db);
     batch.update(this.hillRef(hillId), { wish });
     if (onSky) batch.update(skyRef, { wish });
@@ -560,9 +604,19 @@ export class FirebaseHillStore implements HillStore {
     const hill = await this.get(hillId);
     if (!hill) throw new Error("우체통을 찾을 수 없어요");
     if (hill.sunriseSeenAt) return hill;
-    const batch = writeBatch(this.db);
-    batch.update(this.hillRef(hillId), { sunriseSeen: true, sunriseSeenAt: serverTimestamp() });
-    await withTimeout(batch.commit(), GET_TIMEOUT_MS);
+    // 폰 시계가 서버보다 몇 초 빠르면 1월 1일 0시에 바로 눌렀을 때 서버가 "아직"이라고 거절한다 → 조금 뒤 다시 보낸다
+    for (let left = SUNRISE_RETRIES; ; left--) {
+      const batch = writeBatch(this.db);
+      batch.update(this.hillRef(hillId), { sunriseSeen: true, sunriseSeenAt: serverTimestamp() });
+      try {
+        await withTimeout(batch.commit(), GET_TIMEOUT_MS);
+        break;
+      } catch (e) {
+        if (!isDenied(e)) throw e;
+        if (left === 0) throw new Error("아직 1월 1일 0시가 되지 않았어요. 잠시 후 다시 눌러 주세요");
+        await new Promise((r) => setTimeout(r, SUNRISE_RETRY_MS));
+      }
+    }
     // 예전(목표가 있던) 우체통이라 아직 모두의 소원에 없을 수 있으면 지금 올린다.
     // 새 우체통은 만들 때 이미 올라가 있어 요청하지 않는다
     if (hill.goal !== NEW_YEAR) await this.publish(hillId);
@@ -583,7 +637,20 @@ export class FirebaseHillStore implements HillStore {
   }
 
   async listSky(): Promise<Hill[]> {
+    try {
+      await this.loadSky();
+    } catch (e) {
+      // 새로 읽지 못해도 저장해 둔 목록이 있으면 그것을 보여 준다
+      if (!this.sky?.list.length) throw e;
+      console.error(e);
+    }
+    // 내가 신고한 소원은 이 기기에서 바로 뺀다 (다시 읽지 않고)
     const reported = await this.reportedIds();
+    return this.sky!.list.filter((h) => !reported.has(h.id));
+  }
+
+  /** 모두의 소원 목록을 필요한 만큼만 새로 읽어 this.sky에 둔다 */
+  private async loadSky(): Promise<void> {
     const now = Date.now();
     // 앱을 다시 켜도 기기에 저장해 둔 목록부터 쓴다
     if (!this.sky) {
@@ -598,14 +665,13 @@ export class FirebaseHillStore implements HillStore {
     const stale = this.skyStale;
     if (!sky || stale === "all" || now - sky.full > SKY_FULL_MS) {
       // 가끔은 전부 다시 읽는다: 지워지거나 신고로 숨겨진 소원을 반영한다
-      const snap = await withTimeout(getDocs(query(collection(this.db, "sky"), orderBy("sunriseSeenAt", "desc"), limit(SKY_LIMIT))), GET_TIMEOUT_MS);
+      const snap = await readDocs(query(collection(this.db, "sky"), orderBy("sunriseSeenAt", "desc"), limit(SKY_LIMIT)));
       this.sky = { at: now, full: now, list: snap.docs.filter((s) => (s.data().reportCount ?? 0) < REPORT_HIDE).map((s) => this.skyHill(s)) };
     } else if (stale === "new" || now - sky.at > CACHE_MS) {
       // 그 사이에는 새로 올라온 소원만 읽는다
       const newest = Math.max(0, ...sky.list.map((h) => h.createdAt));
-      const snap = await withTimeout(
-        getDocs(query(collection(this.db, "sky"), where("sunriseSeenAt", ">", Timestamp.fromMillis(newest)), orderBy("sunriseSeenAt", "desc"), limit(SKY_LIMIT))),
-        GET_TIMEOUT_MS,
+      const snap = await readDocs(
+        query(collection(this.db, "sky"), where("sunriseSeenAt", ">", Timestamp.fromMillis(newest)), orderBy("sunriseSeenAt", "desc"), limit(SKY_LIMIT)),
       );
       const added = snap.docs.filter((s) => (s.data().reportCount ?? 0) < REPORT_HIDE).map((s) => this.skyHill(s));
       const ids = new Set(added.map((h) => h.id));
@@ -615,8 +681,6 @@ export class FirebaseHillStore implements HillStore {
       this.skyStale = null;
       void platform.storage.set(SKY_KEY, JSON.stringify(this.sky)).catch(() => {});
     }
-    // 내가 신고한 소원은 이 기기에서 바로 뺀다 (다시 읽지 않고)
-    return this.sky!.list.filter((h) => !reported.has(h.id));
   }
 
   private skyHill(s: DocumentSnapshot<DocumentData>): Hill {
@@ -686,7 +750,7 @@ export class FirebaseHillStore implements HillStore {
       for (let i = 0; i < stale.length; i += IN_MAX) chunks.push(stale.slice(i, i + IN_MAX));
       // 같은 소원 개수는 없어도 화면은 열 수 있다 → 늦으면 기다리지 않고 0개로 둔다 (다음에 다시 읽는다)
       const snaps = await withTimeout(
-        Promise.all(chunks.map((c) => getDocs(query(collection(this.db, "same"), where(documentId(), "in", c))))),
+        Promise.all(chunks.map((c) => readDocs(query(collection(this.db, "same"), where(documentId(), "in", c))))),
         SAME_TIMEOUT_MS,
       ).catch(() => null);
       if (!snaps) return Object.fromEntries(ids.map((id) => [id, this.same.get(id)?.count ?? 0]));
@@ -714,7 +778,14 @@ export class FirebaseHillStore implements HillStore {
       batch.delete(by);
       batch.update(counter, { count: increment(-1) });
     }
-    await withTimeout(batch.commit(), GET_TIMEOUT_MS);
+    try {
+      await withTimeout(batch.commit(), GET_TIMEOUT_MS);
+    } catch (e) {
+      // 앞서 "실패"로 알린 누르기가 나중에 서버에 닿았으면, 다시 눌러도 규칙이 막는다.
+      // 서버가 이미 원하는 상태면 성공으로 본다 (안 그러면 그 소원은 계속 눌러지지 않는다)
+      if (!isDenied(e) || (await readDoc(by)).exists() !== on) throw e;
+      return;
+    }
     const c = this.same.get(targetId);
     if (c) c.count = Math.max(0, c.count + (on ? 1 : -1));
     this.saveSame(Date.now());

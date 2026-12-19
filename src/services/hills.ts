@@ -149,6 +149,8 @@ export interface HillStore {
   publish(hillId: string): Promise<void>;
   /** 응원을 빠짐없이 담은 언덕 ("보낸 사람 보기", 받은 편지 목록을 열 때만) */
   getAll(hillId: string): Promise<Hill>;
+  /** 편지 한 통의 내용을 다시 읽는다 (인터넷 문제로 내용을 못 받아 온 편지를 눌렀을 때) */
+  readMessage(hillId: string, cheerId: string): Promise<string>;
   report(hillId: string): Promise<void>;
   /** 주인이 받은 응원을 신고하면 숨긴다 */
   hideCheer(hillId: string, cheerId: string): Promise<Hill>;
@@ -198,6 +200,10 @@ export class LocalHillStore implements HillStore {
     const h = await this.get(id);
     if (!h) throw new Error("우체통을 찾을 수 없어요");
     return h;
+  }
+
+  async readMessage(id: string, cheerId: string): Promise<string> {
+    return (await this.getAll(id)).cheers.find((c) => c.id === cheerId)?.message ?? "";
   }
 
   async create(input: Omit<Hill, "id" | "createdAt" | "cheers">): Promise<Hill> {

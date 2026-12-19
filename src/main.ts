@@ -269,6 +269,11 @@ function openHill(hill: Hill, mode: "owner" | "friend", back?: () => void): void
           journey.fail("fail_letters");
           throw e;
         }),
+      readMessage: (c) =>
+        hills.readMessage(hill.id, c.id).catch((e: unknown) => {
+          journey.fail("fail_letters");
+          throw e;
+        }),
       sameCount: () => sameCount(hill.id),
       // 가짜 응원은 흉내 서버에서만 (Firebase에서는 ?visit 탭으로 친구처럼 달아 본다)
       fakeCheer: DEV && !usingFirebase ? () => addFakeCheer(hill.id) : undefined,
@@ -480,7 +485,13 @@ async function goSky(back: () => void): Promise<void> {
       await rememberCheered(hl.id);
     },
     uncheer: async (hl) => {
-      await hills.removeCheer(hl.id, myKey);
+      try {
+        await hills.removeCheer(hl.id, myKey);
+      } catch (e) {
+        // 이미 취소됐는데 이 폰의 기록만 남아 있으면 기록을 맞춘다 (안 그러면 취소도 다시 쓰기도 계속 안 된다)
+        const now = await hills.get(hl.id).catch(() => null);
+        if (!now || hasCheered(now, myKey)) throw e;
+      }
       await forgetCheered(hl.id);
     },
     makeMine: () => {

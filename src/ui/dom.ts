@@ -41,6 +41,12 @@ export function charImg(id: CharacterId, sizePx: number): HTMLElement {
   return img;
 }
 
+/** 화면에 보여 줄 오류 문구. 우리가 쓴 한국어 문구만 그대로 쓰고, 서버 라이브러리의 영어 오류는 fallback으로 바꾼다 */
+export function reason(e: unknown, fallback: string): string {
+  const { code, message } = (e ?? {}) as { code?: string; message?: string };
+  return !code && message && /[가-힣]/.test(message) ? message : fallback;
+}
+
 let toastTimer: number | undefined;
 export function toast(message: string, ms = 2200): void {
   document.querySelector(".toast")?.remove();
