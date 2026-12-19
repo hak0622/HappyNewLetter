@@ -327,6 +327,7 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
           renderCheer();
         } catch (e) {
           undo.disabled = false;
+          if (!actions.hasCheered(hl.id)) renderCheer(); // 기록이 서버와 달라 지워졌으면 다시 쓸 수 있게
           toast(reason(e, "응원을 취소하지 못했어요. 잠시 후 다시 시도해 주세요"));
         }
       });

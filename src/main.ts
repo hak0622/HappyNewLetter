@@ -503,13 +503,14 @@ async function goSky(back: () => void): Promise<void> {
       await rememberCheered(hl.id);
     },
     uncheer: async (hl) => {
-      try {
-        await hills.removeCheer(hl.id, myKey);
-      } catch (e) {
-        // 이미 취소됐는데 이 폰의 기록만 남아 있으면 기록을 맞춘다 (안 그러면 취소도 다시 쓰기도 계속 안 된다)
-        const now = await hills.get(hl.id).catch(() => null);
-        if (!now || hasCheered(now, myKey)) throw e;
+      // 이 폰의 기록에는 있는데 서버에는 내 편지가 없으면 기록을 맞춘다 (안 그러면 취소도 다시 쓰기도 계속 안 된다).
+      // 로그인 정보가 바뀐 경우에는 예전 편지가 남아 있을 수 있어서 "취소했어요"라고 하지 않는다
+      const now = await hills.get(hl.id);
+      if (now && !hasCheered(now, myKey)) {
+        await forgetCheered(hl.id);
+        throw new Error("이미 취소됐거나 지금은 취소할 수 없는 편지예요");
       }
+      await hills.removeCheer(hl.id, myKey);
       await forgetCheered(hl.id);
     },
     makeMine: () => {
@@ -640,7 +641,12 @@ async function route(): Promise<void> {
     openHill(opened, opened.ownerKey === myKey ? "owner" : "friend");
     return;
   }
-  if (params.has("sky")) return goSky(() => goHomeSafe());
+  if (params.has("sky")) {
+    await goSky(() => goHomeSafe());
+    // 첫 화면부터 목록을 못 불러왔으면 로딩에 멈춰 있지 않고 "다시 시도"를 보여 준다
+    if (stage === "boot") throw new Error("모두의 소원을 불러오지 못했어요");
+    return;
+  }
   await goHome();
 }
 

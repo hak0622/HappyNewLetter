@@ -512,6 +512,7 @@ export class FirebaseHillStore implements HillStore {
   async removeCheer(hillId: string, fromKey: string): Promise<Hill> {
     const me = this.uid();
     if (fromKey !== me) throw new Error("내가 단 응원만 취소할 수 있어요");
+    this.pendingCheers.delete(hillId); // 취소한 뒤 다시 쓰면 예전 편지를 기다리지 않고 새로 보낸다
     const batch = writeBatch(this.db);
     batch.delete(doc(this.db, "hills", hillId, "cheers", me));
     batch.delete(doc(this.db, "hills", hillId, "messages", me));
@@ -522,7 +523,6 @@ export class FirebaseHillStore implements HillStore {
       if (isDenied(e)) throw new Error("응원을 취소하지 못했어요");
       throw e;
     }
-    this.pendingCheers.delete(hillId);
     return this.after(hillId);
   }
 
