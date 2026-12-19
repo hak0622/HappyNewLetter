@@ -2,7 +2,7 @@ import { getCharacter, SELECTABLE, type CharacterId } from "../data/characters";
 import { CHEER_MAX, checkCheer, wishSize } from "../services/filter";
 import { letterCount, opensText, type Hill } from "../services/hills";
 import type { SkyItem } from "../services/skyItems";
-import { charImg, h, toast } from "./dom";
+import { charImg, h, reason, toast } from "./dom";
 import { letterColor } from "./hill";
 import { click, confirmDialog, inputField, mountBase, pushOverlay } from "./screens";
 
@@ -327,7 +327,7 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
           renderCheer();
         } catch (e) {
           undo.disabled = false;
-          toast((e as Error).message || "응원을 취소하지 못했어요. 잠시 후 다시 시도해 주세요");
+          toast(reason(e, "응원을 취소하지 못했어요. 잠시 후 다시 시도해 주세요"));
         }
       });
       // "보냈어요"는 카드 가운데에 고정하고, 응원 취소는 그 오른쪽에
@@ -348,7 +348,9 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
         toast(`${it.nickname}님에게 응원 편지를 보냈어요`);
         renderCheer();
       } catch (e) {
-        msg.error.textContent = (e as Error).message || "응원 편지를 보내지 못했어요. 잠시 후 다시 시도해 주세요";
+        const why = reason(e, "응원 편지를 보내지 못했어요. 잠시 후 다시 시도해 주세요");
+        if (!el.isConnected) return toast(why, 3500); // 기다리다 창을 닫았어도 실패는 알려 준다
+        msg.error.textContent = why;
         sendBtn.disabled = false;
         sendBtn.textContent = "응원 편지 보내기";
       }
@@ -370,8 +372,12 @@ function showDetail(it: SkyItem, actions: SkyActions, onChange: () => void): voi
             const sure = await confirmDialog({ title: "이 소원을 신고할까요?", ok: "신고하기", cancel: "그대로 두기" });
             if (!sure) return;
             close();
-            await actions.report(hill);
-            toast("신고했어요. 이 소원은 더 이상 보이지 않아요");
+            try {
+              await actions.report(hill);
+              toast("신고했어요. 이 소원은 더 이상 보이지 않아요");
+            } catch {
+              toast("신고하지 못했어요. 잠시 후 다시 시도해 주세요");
+            }
           }),
         })
       : null;

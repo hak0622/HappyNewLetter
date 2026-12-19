@@ -30,7 +30,8 @@ export type FailEvent =
   | "fail_cheer"
   | "fail_same"
   | "fail_edit"
-  | "fail_share";
+  | "fail_share"
+  | "fail_crash"; // 예상하지 못한 오류
 
 export type StayScreen = "welcome" | "character" | "nickname" | "wish" | "hill" | "friend" | "sky";
 export type StayEvent = `stay_${StayScreen}_${"under10" | "10to30" | "over30"}`;

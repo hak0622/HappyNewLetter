@@ -85,6 +85,14 @@ if (shouldShowSafeAreaDebug()) {
 const journey = createJourney((name) => platform.track(name));
 document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && journey.leave());
 window.addEventListener("pagehide", () => journey.leave());
+/** 우리가 예상하지 못한 오류. 앱을 한 번 켤 때 3번까지만 남긴다 (소원·편지 내용은 오류 문구에 들어가지 않는다) */
+let crashes = 0;
+function crashed(e: unknown): void {
+  const { name = "", code = "", message = "" } = (e ?? {}) as { name?: string; code?: string; message?: string };
+  if (crashes++ < 3) platform.track("fail_crash", { error: `${name} ${code} ${message}`.trim().slice(0, 120) });
+}
+window.addEventListener("error", (e) => e.error && crashed(e.error));
+window.addEventListener("unhandledrejection", (e) => crashed(e.reason));
 /** 친구 링크로 들어온 우체통. 모두의 소원에서 연 우체통과 섞이지 않게 따로 센다 */
 let linkHillId: string | null = null;
 /**
@@ -322,11 +330,21 @@ function hillGone(hillId: string): void {
   else showMissing();
 }
 
+/** 만들어 둔 공유 링크 (같은 우체통을 다시 공유할 때 기다리지 않게) */
+const links = new Map<string, string>();
+let linking = false;
+
 async function shareHill(hill: Hill): Promise<void> {
-  const url = await platform.hillLink(hill.id).catch((e: unknown) => {
-    console.error(e);
-    return "";
-  });
+  if (linking) return; // 링크를 만드는 동안 여러 번 눌러도 공유 창은 하나만
+  linking = true;
+  const url =
+    links.get(hill.id) ??
+    (await within(platform.hillLink(hill.id), 10_000).catch((e: unknown) => {
+      console.error(e);
+      return "";
+    }));
+  linking = false;
+  if (url) links.set(hill.id, url);
   const r = url
     ? await platform.share({
         title: "해맞이 소원",
@@ -518,7 +536,7 @@ async function goSky(back: () => void): Promise<void> {
       return on;
     },
     report: async (hl) => {
-      await hills.report(hl.id);
+      await withLoading("신고를 보내고 있어요", () => hills.report(hl.id));
       await goSky(back);
     },
   });

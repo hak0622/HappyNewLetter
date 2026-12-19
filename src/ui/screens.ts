@@ -21,6 +21,12 @@ function syncBehind(): void {
 }
 
 export function mountBase(el: HTMLElement): void {
+  // 앞 화면의 팝업(검색 시트, 편지 쓰기 등)이 새 화면 위에 남지 않게 닫는다
+  for (const o of [...overlays].reverse()) {
+    o.dispatchEvent(new CustomEvent("overlay:dismiss"));
+    if (o.isConnected) o.remove();
+  }
+  overlays.length = 0;
   base?.remove();
   document.getElementById("boot")?.remove();
   base = el;

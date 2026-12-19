@@ -407,7 +407,7 @@ export function showHill(
   /** 편지 수가 기념할 만한 수(5·10·30통…)를 넘었으면 위에서 축하 알림을 띄운다 */
   function celebrate(was: number): void {
     const n = letterCount(hill);
-    const hit = MILESTONES.filter((m) => was < m && n >= m).at(-1);
+    const hit = MILESTONES.filter((m) => was < m && n >= m).pop();
     if (!hit || hill.sunriseSeenAt) return;
     setTimeout(() => {
       if (!el.isConnected || busy) return;
@@ -527,6 +527,8 @@ export function showHill(
     let close = () => {};
     const locked = !isOpened(hill);
     const m = await loadMemo();
+    // 기다리는 사이 다른 화면으로 갔거나, 두 번 눌러 이미 열렸으면 또 열지 않는다
+    if (!el.isConnected || document.querySelector(".mailroom")) return;
     const seenAt = m.seenAt;
     const read = new Set(m.read);
     const readCount = h("b", { class: "mail-read" });
@@ -812,7 +814,7 @@ export function showHill(
     const before = canSeeSunrise(hill);
     const was = letterCount(hill);
     hill = await a.fakeCheer();
-    const last = visibleCheers(hill).at(-1);
+    const last = visibleCheers(hill).slice(-1)[0];
     renderAll(last?.id);
     if (!before && canSeeSunrise(hill)) setTimeout(notifyGoal, 700);
     else celebrate(was);
@@ -835,7 +837,9 @@ export function showHill(
       try {
         hill = await a.editWish(wish);
       } catch (e) {
-        f.error.textContent = (e as Error).message || "소원을 수정하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요";
+        const why = reason(e, "소원을 수정하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요");
+        if (!el2.isConnected) return toast(why, 3500); // 기다리다 창을 닫았어도 실패는 알려 준다
+        f.error.textContent = why;
         saving = false;
         saveBtn.disabled = false;
         saveBtn.textContent = "수정하기";
@@ -887,7 +891,9 @@ export function showHill(
       try {
         hill = await a.cheer(nick.input.value.trim(), msg.input.value.trim());
       } catch (e) {
-        msg.error.textContent = (e as Error).message || "편지를 보내지 못했어요. 잠시 후 다시 시도해 주세요";
+        const why = reason(e, "편지를 보내지 못했어요. 잠시 후 다시 시도해 주세요");
+        if (!el2.isConnected) return toast(why, 3500); // 기다리다 창을 닫았어도 실패는 알려 준다
+        msg.error.textContent = why;
         sending = false;
         sendBtn.disabled = false;
         sendBtn.textContent = "편지 보내기";
@@ -897,7 +903,7 @@ export function showHill(
       const mine = hill.cheers.find((c) => c.fromKey === opts.myKey);
       renderAll(mine?.id);
       // 편지가 걸리는 모습을 잠깐 보여 준 뒤 완료 카드 (다음에 할 일까지 함께)
-      setTimeout(() => showCheered(nick.input.value.trim()), 1300);
+      setTimeout(() => el.isConnected && showCheered(nick.input.value.trim()), 1300);
     };
     const nick = inputField({ value: opts.myNickname, max: NICKNAME_MAX, placeholder: "내 닉네임", enterKeyHint: "next", onEnter: () => msg.input.focus() });
     const msg = inputField({ value: "", max: CHEER_MAX, placeholder: "예: 너라면 꼭 이룰 거야!", enterKeyHint: "done", onEnter: click(() => void submit()), multiline: true });
@@ -1034,12 +1040,14 @@ export function showHill(
       const before = visibleCheers(hill).map((c) => c.id);
       const wasCount = letterCount(hill);
       const wasReady = canSeeSunrise(hill);
+      // 모두의 소원 목록의 값으로 먼저 열었으면 편지 수를 아직 몰랐다 → 새로 모인 것처럼 축하하지 않는다
+      const knewCount = hill.cheerTotal !== undefined || next.cheerTotal === undefined;
       hill = next;
       const added = visibleCheers(hill).find((c) => !before.includes(c.id));
       renderAll(added?.id);
       refreshInbox();
       if (owner && !wasReady && canSeeSunrise(hill)) setTimeout(notifyGoal, 700);
-      else if (owner) celebrate(wasCount);
+      else if (owner && knewCount) celebrate(wasCount);
     },
   };
 }
