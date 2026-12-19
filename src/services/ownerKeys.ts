@@ -1,4 +1,5 @@
 import { devFlag, platform } from "../platform";
+import { readStorage } from "./prefs";
 
 /**
  * 내 언덕의 비밀 열쇠 (언덕 id → 열쇠 목록).
@@ -18,9 +19,10 @@ const MAX_HILLS = 20;
 
 type Ring = Record<string, string[]>;
 
+/** 저장소를 읽지 못하면 오류를 낸다. 빈 값으로 보고 덮어쓰면 다른 우체통의 열쇠까지 지워진다 */
 async function read(): Promise<Ring> {
+  const raw = await readStorage(KEY);
   try {
-    const raw = await platform.storage.get(KEY);
     const v = raw ? (JSON.parse(raw) as unknown) : {};
     return v && typeof v === "object" ? (v as Ring) : {};
   } catch {

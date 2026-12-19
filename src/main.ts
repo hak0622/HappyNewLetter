@@ -33,13 +33,14 @@ if (__DEBUG_BUILD__) {
   void import("@apps-in-toss/debugger-client").then((m) => m.startDebugConsole({ relayPublicKeys: __AIT_RELAY_KEYS__ }));
 }
 
-type Stage = "welcome" | "character" | "nickname" | "wish" | "hill" | "friend" | "sky" | "notfound";
+type Stage = "boot" | "welcome" | "character" | "nickname" | "wish" | "hill" | "friend" | "sky" | "notfound";
 
 const params = launchParams;
 /** 개발용 기능(가짜 응원 등). 출시 빌드에서는 늘 꺼져 있다 */
 const DEV = import.meta.env.DEV;
 
-let stage: Stage = "character";
+/** boot: 아직 첫 화면이 안 떴다. 이때 뒤로가기는 나가기만 된다 (로그인 전에 우체통 만들기로 가면 이 폰에만 저장돼 사라진다) */
+let stage: Stage = "boot";
 let myKey = "";
 /** 이 기기에 기록된 내 언덕 id (내 우체통 번호 + 비밀 열쇠가 있는 언덕). 로그인 정보가 바뀌어도 내 소원을 알아본다 */
 let myIds = new Set<string>();
@@ -283,7 +284,7 @@ function openHill(hill: Hill, mode: "owner" | "friend", back?: () => void): void
       shown.update(next);
     },
     () => {
-      if (view === shown) void hillGone(hill.id);
+      if (view === shown) hillGone(hill.id);
     },
   );
 }
@@ -292,7 +293,7 @@ function openHill(hill: Hill, mode: "owner" | "friend", back?: () => void): void
 async function retryMine(hillId: string, back?: () => void): Promise<void> {
   try {
     const fresh = await withLoading("내 우체통을 다시 불러오고 있어요", () => hills.get(hillId));
-    if (!fresh) return void hillGone(hillId);
+    if (!fresh) return hillGone(hillId);
     const hill = await asMine(fresh, true);
     if (hill.ownerKey === myKey) {
       openHill(hill, "owner", back);
@@ -309,17 +310,11 @@ async function retryMine(hillId: string, back?: () => void): Promise<void> {
  * 보고 있던 우체통이 서버에서 지워졌거나 숨겨졌을 때.
  * 폰에 남은 예전 값으로 화면이 먼저 떴어도, 서버 답을 받으면 여기로 온다
  */
-async function hillGone(hillId: string): Promise<void> {
+function hillGone(hillId: string): void {
   stopWatch();
   view = null;
-  if (prefs().myHillId === hillId) {
-    await updatePrefs({ myHillId: null });
-    toast("우체통이 없어졌어요. 새 우체통을 만들어 주세요", 3000);
-    if (!prefs().welcomed) goWelcome();
-    else goCharacter();
-    return;
-  }
-  showMissing();
+  if (prefs().myHillId === hillId) showLost();
+  else showMissing();
 }
 
 async function shareHill(hill: Hill): Promise<void> {
@@ -351,6 +346,32 @@ function showMissing(): void {
     title: "우체통을 찾을 수 없어요",
     body: "링크가 잘못됐거나 사라진 우체통이에요",
     button: prefs().myHillId ? "내 우체통 보러 가기" : "나도 우체통 만들기",
+  });
+}
+
+/**
+ * 내 우체통 번호는 있는데 지금 열 수 없을 때 (서버가 없다고 하거나, 주인으로 알아보지 못함).
+ * 서버가 "없음"과 "권한 없음"을 구분해 주지 않아서, 번호를 지우지 않고 다시 시도할 수 있게 한다.
+ * 새로 만들기는 사용자가 직접 고를 때만 간다 (말없이 보내면 예전 편지를 잃는다)
+ */
+function showLost(): void {
+  stopWatch();
+  view = null;
+  stage = "notfound";
+  journey.screen(null);
+  showNotFound(() => void goHomeSafe(), {
+    title: "내 우체통을 불러오지 못했어요",
+    body: "잠시 후 다시 시도해 주세요. 계속 안 되면 새 우체통을 만들 수 있어요",
+    button: "다시 불러오기",
+    second: {
+      label: "새 우체통 만들기",
+      go: async () => {
+        const ok = await confirmDialog({ title: "새로 만들면 예전 우체통의 편지는 못 볼 수 있어요. 새로 만들까요?", ok: "새로 만들기", cancel: "그대로 두기" });
+        if (!ok) return;
+        renewing = true; // 캐릭터 화면에서 뒤로 가면 이 화면으로 돌아온다
+        goCharacter();
+      },
+    },
   });
 }
 
@@ -401,6 +422,11 @@ function sameCount(id: string): number {
 }
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** 정해진 시간 안에 답이 없으면 실패로 본다 (끝없이 기다리지 않게) */
+function within<T>(p: Promise<T>, ms: number): Promise<T> {
+  return Promise.race([p, wait(ms).then(() => Promise.reject(new Error("시간이 너무 오래 걸려요")))]);
+}
 
 async function goSky(back: () => void): Promise<void> {
   const loaded = await withLoading("모두의 소원을 불러오고 있어요", async () => {
@@ -514,30 +540,39 @@ async function asMine(hill: Hill, rethrow = false): Promise<Hill> {
 async function goHome(): Promise<void> {
   renewing = false;
   const mineId = prefs().myHillId;
-  const mine = mineId ? await withLoading("내 우체통으로 가는 중", () => hills.get(mineId)) : null;
-  // 서버에서 지워진 우체통이면 다음부터 찾지 않는다 (인터넷 문제면 get이 오류를 내서 여기 오지 않는다)
-  if (mineId && !mine) await updatePrefs({ myHillId: null });
-  let own: Hill | null = null;
-  try {
-    own = mine ? await asMine(mine, true) : null;
-  } catch {
-    journey.screen(null);
-    // 내 우체통은 있는데 인터넷 문제로 주인을 되찾지 못했다 → 새로 만들기로 보내지 않고 다시 시도하게 한다
-    showNotFound(() => void goHomeSafe(), {
-      title: "내 우체통을 불러오지 못했어요",
-      body: "인터넷 연결을 확인하고 다시 시도해 주세요",
-      button: "다시 시도",
-    });
-    stage = "notfound";
-    return;
-  }
-  if (own && own.ownerKey === myKey) {
-    void hills.ensureKey(own.id); // 열쇠 기능 전에 만든 언덕이면 지금 열쇠를 만들어 둔다
-    void publishOld(own);
+  let own: Hill | null;
+  if (mineId) {
+    const mine = await withLoading("내 우체통으로 가는 중", () => hills.get(mineId));
+    own = mine && (await asMine(mine, true).catch(() => null));
+    if (!own || own.ownerKey !== myKey) return showLost();
+  } else own = await findMine();
+  if (own) {
+    void hills.ensureKey(own.id).catch(() => {}); // 열쇠 기능 전에 만든 언덕이면 지금 열쇠를 만들어 둔다
+    void publishOld(own).catch(() => {});
     openHill(own, "owner");
   }
   else if (!prefs().welcomed) goWelcome();
   else goCharacter();
+}
+
+/**
+ * 이 폰에 우체통 번호는 없는데 열쇠는 있으면, 그 우체통을 찾아 이어 준다.
+ * 만들기가 "실패"로 끝났지만 서버에는 만들어진 경우다 (안 그러면 우체통이 두 개가 된다)
+ */
+async function findMine(): Promise<Hill | null> {
+  const ids = (await ownedHillIds()).slice(-3).reverse();
+  if (!ids.length) return null;
+  return withLoading("내 우체통을 찾고 있어요", async () => {
+    for (const id of ids) {
+      const hill = await hills.get(id);
+      const own = hill && (await asMine(hill, true));
+      if (own?.ownerKey !== myKey) continue;
+      await updatePrefs({ myHillId: id });
+      myIds.add(id);
+      return own;
+    }
+    return null;
+  });
 }
 
 /** 예전(목표가 있던 때)에 만들어 아직 모두의 소원에 없는 내 소원을 한 번 올린다 */
@@ -636,7 +671,7 @@ void (async () => {
     await Promise.all([loadPrefs(), loadSteps()]);
     nickname = prefs().nickname;
     character = isCharacterId(prefs().character) ? prefs().character : null;
-    myKey = await signingIn;
+    myKey = await within(signingIn, 20_000); // 로그인이 멈추면 끝없이 돌지 않고 "다시 시도"를 보여 준다
     await refreshMyIds();
     const t1 = performance.now();
     await route();
@@ -645,6 +680,7 @@ void (async () => {
   } catch (e) {
     console.error(e);
     journey.fail("fail_start");
+    stage = "notfound"; // 뒤로가기는 나가기
     showNotFound(() => location.reload(), { title: "연결하지 못했어요", body: "인터넷 연결을 확인하고 다시 시도해 주세요", button: "다시 시도" });
   }
 })();

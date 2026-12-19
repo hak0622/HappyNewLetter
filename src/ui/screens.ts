@@ -299,7 +299,7 @@ export function showWishInput(opts: { initial: string; onNext: (wish: string) =>
 /* ---------------- 언덕을 찾을 수 없을 때 ---------------- */
 export function showNotFound(
   onMake: () => void,
-  text: { title: string; body: string; button: string } = { title: "우체통을 찾을 수 없어요", body: "링크가 잘못됐거나 사라진 우체통이에요", button: "나도 우체통 만들기" },
+  text: { title: string; body: string; button: string; second?: { label: string; go: () => void } } = { title: "우체통을 찾을 수 없어요", body: "링크가 잘못됐거나 사라진 우체통이에요", button: "나도 우체통 만들기" },
 ): void {
   mountBase(
     h(
@@ -311,6 +311,7 @@ export function showNotFound(
         h("p", { class: "result-title", textContent: text.title }),
         h("p", { class: "sub", textContent: text.body }),
         h("div", { class: "actions" }, h("button", { class: "btn", textContent: text.button, onclick: click(onMake) })),
+        text.second ? h("button", { class: "link-btn", textContent: text.second.label, onclick: click(text.second.go) }) : null,
       ),
     ),
   );
