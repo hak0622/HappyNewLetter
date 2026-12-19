@@ -23,6 +23,7 @@ import {
 import { buildSkyItems } from "./services/skyItems";
 import { showSky } from "./ui/sky";
 import { randomId } from "./services/id";
+import { createJourney, type StepEvent } from "./services/journey";
 
 declare const __DEBUG_BUILD__: boolean;
 declare const __AIT_RELAY_KEYS__: ReadonlyArray<{ publicKey: string; notAfter: number }>;
@@ -79,9 +80,35 @@ if (shouldShowSafeAreaDebug()) {
   dbg.append(h("div", { class: "inset" }));
 }
 
+/* ---------- 어디까지 왔다가 어디서 나가는지 기록 ---------- */
+const journey = createJourney((name) => platform.track(name));
+document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && journey.leave());
+window.addEventListener("pagehide", () => journey.leave());
+/** 친구 링크로 들어온 우체통. 모두의 소원에서 연 우체통과 섞이지 않게 따로 센다 */
+let linkHillId: string | null = null;
+/**
+ * 처음 만드는 단계는 기기마다 한 번만 센다 → 숫자가 "몇 명"에 가깝다.
+ * (중간에 나갔다 다음 날 다시 온 사람을 또 세면, 어느 단계에서 나가는지가 틀어진다)
+ * 우체통 번호가 든 prefs와 섞이지 않게 따로 저장한다
+ */
+const STEPS_KEY = params.has("visit") && DEV ? "steps:visit" : "steps";
+let seenSteps = new Set<string>();
+async function loadSteps(): Promise<void> {
+  const raw = await platform.storage.get(STEPS_KEY).catch(() => null);
+  seenSteps = new Set(raw ? raw.split(",") : []);
+}
+function step(name: StepEvent): void {
+  if (renewing || seenSteps.has(name)) return; // 새 소원을 다시 비는 사람은 세지 않는다
+  seenSteps.add(name);
+  journey.once(name);
+  void platform.storage.set(STEPS_KEY, [...seenSteps].join(",")).catch(() => {});
+}
+
 /* ---------- 처음 소개 (한 번만) ---------- */
 function goWelcome(): void {
   stage = "welcome";
+  journey.screen("welcome");
+  step("step_1_welcome");
   stopWatch();
   view = null;
   showWelcome(
@@ -99,6 +126,8 @@ function goWelcome(): void {
 /* ---------- 언덕 만들기: 캐릭터 → 닉네임 → 소원 (목표 없이 바로 만든다) ---------- */
 function goCharacter(): void {
   stage = "character";
+  journey.screen("character");
+  step("step_2_character");
   stopWatch();
   view = null;
   showCharacterSelect(character, async (id) => {
@@ -110,6 +139,8 @@ function goCharacter(): void {
 
 function goNickname(): void {
   stage = "nickname";
+  journey.screen("nickname");
+  step("step_3_nickname");
   showNickname(
     nickname,
     async (name) => {
@@ -122,6 +153,8 @@ function goNickname(): void {
 
 function goWish(): void {
   stage = "wish";
+  journey.screen("wish");
+  step("step_4_wish");
   view = null;
   showWishInput({
     initial: draftWish,
@@ -132,8 +165,13 @@ function goWish(): void {
       // 만드는 동안은 로딩 화면을 덮어 토스 뒤로가기로 화면을 떠나지 않게 한다 (onBack이 로딩 중에는 무시)
       const hill = await withLoading("우체통을 만들고 있어요", () =>
         hills.create({ ownerKey: myKey, nickname, character: ch, wish, goal: NEW_YEAR }),
-      );
+      ).catch((e: unknown) => {
+        journey.fail("fail_create");
+        throw e;
+      });
       platform.track("hill_create", { character: ch, renew: renewing });
+      step("step_5_done");
+      if (linkHillId && !renewing) journey.once("friend_5_done");
       await updatePrefs({ myHillId: hill.id });
       myIds.add(hill.id);
       draftWish = "";
@@ -156,6 +194,7 @@ function openHill(hill: Hill, mode: "owner" | "friend", back?: () => void): void
   stopWatch();
   current = hill;
   stage = mode === "owner" ? "hill" : "friend";
+  journey.screen(selfLocked ? "hill" : stage); // 주인을 되찾지 못한 내 우체통을 친구 화면으로 세지 않는다
   hillBack = back ?? null;
   view = showHill(hill, {
     mode,
@@ -176,14 +215,26 @@ function openHill(hill: Hill, mode: "owner" | "friend", back?: () => void): void
         renewing = true;
         goCharacter();
       },
-      makeMine: () => void makeMine(),
+      makeMine: () => {
+        if (hill.id === linkHillId && !prefs().myHillId) journey.once("friend_4_make_mine");
+        void makeMine();
+      },
+      cheerOpened: () => {
+        if (hill.id === linkHillId) journey.once("friend_2_write");
+      },
       cheer: async (nick, message) => {
         if (!nickname) {
           nickname = nick;
           await updatePrefs({ nickname: nick });
         }
-        current = await hills.addCheer(hill.id, { fromKey: myKey, nickname: nick, message });
+        try {
+          current = await hills.addCheer(hill.id, { fromKey: myKey, nickname: nick, message });
+        } catch (e) {
+          journey.fail("fail_cheer");
+          throw e;
+        }
         platform.track("cheer_send", { from: "hill" });
+        if (hill.id === linkHillId) journey.once("friend_3_sent");
         await rememberCheered(hill.id);
         return current;
       },
@@ -192,13 +243,31 @@ function openHill(hill: Hill, mode: "owner" | "friend", back?: () => void): void
         await forgetCheered(hill.id);
         return current;
       },
-      sunriseSeen: async () => (current = await hills.markSunriseSeen(hill.id)),
+      sunriseSeen: async () => {
+        try {
+          current = await hills.markSunriseSeen(hill.id);
+        } catch (e) {
+          journey.fail("fail_letters");
+          throw e;
+        }
+        journey.once("letters_open");
+        return current;
+      },
       editWish: async (wish) => {
-        current = await hills.editWish(hill.id, wish);
+        try {
+          current = await hills.editWish(hill.id, wish);
+        } catch (e) {
+          journey.fail("fail_edit");
+          throw e;
+        }
         return current;
       },
       hideCheer: async (c) => (current = await hills.hideCheer(hill.id, c.id)),
-      loadAll: () => hills.getAll(hill.id),
+      loadAll: () =>
+        hills.getAll(hill.id).catch((e: unknown) => {
+          journey.fail("fail_letters");
+          throw e;
+        }),
       sameCount: () => sameCount(hill.id),
       // 가짜 응원은 흉내 서버에서만 (Firebase에서는 ?visit 탭으로 친구처럼 달아 본다)
       fakeCheer: DEV && !usingFirebase ? () => addFakeCheer(hill.id) : undefined,
@@ -231,6 +300,7 @@ async function retryMine(hillId: string, back?: () => void): Promise<void> {
     } else toast("내 우체통을 아직 불러오지 못했어요. 잠시 후 다시 시도해 주세요", 3000);
   } catch (e) {
     console.error(e);
+    journey.fail("fail_load");
     toast("내 우체통을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요", 3000);
   }
 }
@@ -267,12 +337,16 @@ async function shareHill(hill: Hill): Promise<void> {
     : "failed";
   if (r !== "failed") platform.track("hill_share", { result: r, kind: "ask" });
   if (r === "copied") toast("링크를 복사했어요. 친구에게 보내 보세요");
-  else if (r === "failed") toast("공유하지 못했어요. 다시 시도해 주세요");
+  else if (r === "failed") {
+    journey.fail("fail_share");
+    toast("공유하지 못했어요. 다시 시도해 주세요");
+  }
 }
 
 /** 링크의 우체통이 없을 때. 이미 내 우체통이 있으면 "만들기" 대신 내 우체통으로 안내한다 */
 function showMissing(): void {
   stage = "notfound";
+  journey.screen(null);
   showNotFound(() => void makeMine(), {
     title: "우체통을 찾을 수 없어요",
     body: "링크가 잘못됐거나 사라진 우체통이에요",
@@ -334,6 +408,7 @@ async function goSky(back: () => void): Promise<void> {
     try {
       list = await hills.listSky();
     } catch {
+      journey.fail("fail_load");
       toast("모두의 소원을 불러오지 못했어요. 잠시 후 다시 시도해 주세요");
       return null;
     }
@@ -348,6 +423,7 @@ async function goSky(back: () => void): Promise<void> {
   sameCounts = loaded.counts;
   skyBack = back;
   stage = "sky";
+  journey.screen("sky");
   stopWatch();
   view = null;
   showSky(items, {
@@ -368,6 +444,7 @@ async function goSky(back: () => void): Promise<void> {
       try {
         await hills.addCheer(hl.id, { fromKey: myKey, nickname, message });
       } catch (e) {
+        journey.fail("fail_cheer");
         // 다른 기기에서 이미 단 응원이면, 다음부터 "응원을 달았어요"로 보이게 기억해 둔다
         const now = await hills.get(hl.id).catch(() => null);
         if (now && hasCheered(now, myKey)) await rememberCheered(hl.id);
@@ -381,6 +458,8 @@ async function goSky(back: () => void): Promise<void> {
       await forgetCheered(hl.id);
     },
     makeMine: () => {
+      // 친구 링크로 와서 모두의 소원을 구경하다 만들러 가는 사람도 센다
+      if (linkHillId && !prefs().myHillId) journey.once("friend_4_make_mine");
       void updatePrefs({ welcomed: true });
       goCharacter();
     },
@@ -392,6 +471,7 @@ async function goSky(back: () => void): Promise<void> {
       void updatePrefs({ sameIds: on ? [...ids, id] : ids.filter((x) => x !== id) });
       sameCounts[id] = Math.max(0, (sameCounts[id] ?? 0) + (on ? 1 : -1));
       hills.setSame(id, on).catch(() => {
+        journey.fail("fail_same");
         // 서버가 받지 않았으면 누르기 전으로 되돌린다 (다시 열면 원래 상태로 보인다)
         const now = prefs().sameIds;
         void updatePrefs({ sameIds: on ? now.filter((x) => x !== id) : [...now, id] });
@@ -413,10 +493,17 @@ async function goSky(back: () => void): Promise<void> {
  * 열쇠가 없거나 되찾지 못하면 받은 언덕 그대로
  */
 async function asMine(hill: Hill, rethrow = false): Promise<Hill> {
-  if (hill.ownerKey === myKey || !(await hasSecret(hill.id))) return hill;
+  if (hill.ownerKey === myKey) return hill;
+  if (!(await hasSecret(hill.id))) {
+    if (myIds.has(hill.id)) journey.fail("fail_claim"); // 내가 만든 우체통인데 되찾을 열쇠가 없다
+    return hill;
+  }
   try {
-    return (await withLoading("내 우체통을 다시 불러오고 있어요", () => hills.claim(hill.id, myKey))) ?? hill;
+    const mine = (await withLoading("내 우체통을 다시 불러오고 있어요", () => hills.claim(hill.id, myKey))) ?? hill;
+    if (mine.ownerKey !== myKey) journey.fail("fail_claim");
+    return mine;
   } catch (e) {
+    journey.fail("fail_claim");
     // 인터넷 문제 등. rethrow면 부른 쪽이 "다시 시도"를 보여 준다
     console.error(e);
     if (rethrow) throw e;
@@ -434,6 +521,7 @@ async function goHome(): Promise<void> {
   try {
     own = mine ? await asMine(mine, true) : null;
   } catch {
+    journey.screen(null);
     // 내 우체통은 있는데 인터넷 문제로 주인을 되찾지 못했다 → 새로 만들기로 보내지 않고 다시 시도하게 한다
     showNotFound(() => void goHomeSafe(), {
       title: "내 우체통을 불러오지 못했어요",
@@ -465,6 +553,7 @@ async function publishOld(hill: Hill): Promise<void> {
 function goHomeSafe(): Promise<void> {
   return goHome().catch((e: unknown) => {
     console.error(e);
+    journey.fail("fail_load");
     toast("내 우체통을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요", 3000);
   });
 }
@@ -474,10 +563,16 @@ async function route(): Promise<void> {
   if (hillId) {
     const hill = await hills.get(hillId);
     if (!hill) {
+      journey.fail("fail_link");
       showMissing();
       return;
     }
     const opened = await asMine(hill);
+    // 내 링크를 내가 연 것, 이미 편지를 쓴 친구가 다시 연 것은 세지 않는다 (더 쓸 수 없어서 "나간 사람"으로 보인다)
+    if (opened.ownerKey !== myKey && !myIds.has(opened.id) && !hasCheered(opened, myKey) && !prefs().cheeredIds.includes(opened.id)) {
+      linkHillId = opened.id;
+      journey.once("friend_1_open");
+    }
     openHill(opened, opened.ownerKey === myKey ? "owner" : "friend");
     return;
   }
@@ -488,7 +583,9 @@ async function route(): Promise<void> {
 /* ---------- 뒤로가기, 종료 ---------- */
 async function requestExit(): Promise<void> {
   const ok = await confirmDialog({ title: "해맞이 소원을 나갈까요?", ok: "나가기", cancel: "더 있을래요" });
-  if (ok) await platform.close();
+  if (!ok) return;
+  journey.leave();
+  await platform.close();
 }
 
 function onBack(): void {
@@ -536,7 +633,7 @@ void (async () => {
     // 기기 설정 읽기와 서버 로그인은 서로 기다릴 필요가 없어 함께 시작한다
     const signingIn = initStore();
     signingIn.catch(() => {}); // 실패는 아래 await에서 처리한다
-    await loadPrefs();
+    await Promise.all([loadPrefs(), loadSteps()]);
     nickname = prefs().nickname;
     character = isCharacterId(prefs().character) ? prefs().character : null;
     myKey = await signingIn;
@@ -547,6 +644,7 @@ void (async () => {
     console.info(`[시작] 로그인 ${Math.round(t1 - t0)}ms, 첫 화면 ${Math.round(performance.now() - t1)}ms`);
   } catch (e) {
     console.error(e);
+    journey.fail("fail_start");
     showNotFound(() => location.reload(), { title: "연결하지 못했어요", body: "인터넷 연결을 확인하고 다시 시도해 주세요", button: "다시 시도" });
   }
 })();

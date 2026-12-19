@@ -79,6 +79,8 @@ export function createTossPlatform(): Platform {
       void generateHapticFeedback({ type: HAPTIC[kind] }).catch(() => {});
     },
     track(name, params) {
+      // 콘솔 테스트 버전에서 누른 것이 출시 앱 숫자에 섞이지 않게 보내지 않는다
+      if (isTestHost) return console.info("[기록]", name, params ?? {});
       try {
         void Analytics.log({ log_name: name, log_type: "event", params: params ?? {} })?.catch(() => {});
       } catch {

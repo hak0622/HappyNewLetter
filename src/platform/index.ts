@@ -1,4 +1,5 @@
 import { randomId } from "../services/id";
+import type { JourneyEvent } from "../services/journey";
 import { devFlag, inToss, launchParams } from "./launch";
 import { createTossPlatform } from "./toss";
 
@@ -24,7 +25,8 @@ export type TrackEvent =
   | "hill_create" // 언덕을 만들었다 (대표 전환)
   | "hill_share" // 내 언덕 응원을 부탁하려고 공유했다
   | "cheer_send" // 다른 사람 언덕에 응원 등불을 달았다
-  | "welcome_browse"; // 소개 화면에서 언덕을 만들기 전에 모두의 소원부터 봤다
+  | "welcome_browse" // 소개 화면에서 언덕을 만들기 전에 모두의 소원부터 봤다
+  | JourneyEvent; // 단계별 도착, 머문 시간, 실패
 
 export interface Platform {
   readonly name: "browser" | "apps-in-toss";

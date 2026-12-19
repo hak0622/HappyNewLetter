@@ -30,6 +30,8 @@ export interface HillViewActions {
   toSky(): void;
   newWish(): void;
   makeMine(): void;
+  /** 응원 쓰기 창을 열었다 (기록용) */
+  cheerOpened(): void;
   /** 친구가 응원을 단다. 성공하면 바뀐 언덕을 돌려준다 */
   cheer(nickname: string, message: string): Promise<Hill>;
   /** 친구가 자기 응원을 취소한다 */
@@ -845,6 +847,7 @@ export function showHill(
 
   function openCheerForm(): void {
     if (opts.self) return; // 내 우체통에는 응원을 쓰지 않는다
+    a.cheerOpened();
     let close = () => {};
     let sending = false;
     const submit = async () => {
