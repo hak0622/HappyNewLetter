@@ -239,7 +239,7 @@ export function showNickname(initial: string, onNext: (nickname: string) => void
         "div",
         { class: "panel light" },
         h("h2", { class: "title", textContent: "닉네임을 알려 주세요" }),
-        h("p", { class: "sub", textContent: "친구가 편지를 쓸 때 보이는 이름이에요" }),
+        h("p", { class: "sub", textContent: "닉네임은 모두에게 보여요. 실명 대신 별명을 써 주세요" }),
         f.wrap,
         f.error,
         h(
