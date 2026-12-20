@@ -38,6 +38,14 @@ export interface SkyActions {
 
 /** 한 줄(빨랫줄)에 거는 편지 수 */
 const PER_ROPE = 5;
+/** 편지 아래 닉네임: 편지 폭을 넘지 않게 이 글자 수까지만 그대로 보여 준다 */
+const NICK_MAX = 5;
+
+/** 긴 닉네임은 앞 네 글자와 …으로 줄인다 (이모지는 한 글자로 센다) */
+function shortNick(nickname: string): string {
+  const chars = [...nickname];
+  return chars.length > NICK_MAX ? `${chars.slice(0, NICK_MAX - 1).join("")}…` : nickname;
+}
 
 export function showSky(items: SkyItem[], actions: SkyActions): void {
   const mine = items.find((x) => x.mine);
@@ -58,7 +66,7 @@ export function showSky(items: SkyItem[], actions: SkyActions): void {
       );
       list.slice(r * PER_ROPE, (r + 1) * PER_ROPE).forEach((it, j) => {
         const t = (j + 0.5) / PER_ROPE;
-        row.append(letterButton(it, r * PER_ROPE + j, t));
+        row.append(...letterButton(it, r * PER_ROPE + j, t));
       });
       rows.push(row);
     }
@@ -91,8 +99,17 @@ export function showSky(items: SkyItem[], actions: SkyActions): void {
       badge.hidden = n === 0;
     };
     paint();
-    b.onclick = click(() => showDetail(it, actions, paint));
-    return b;
+    const open = click(() => showDetail(it, actions, paint));
+    b.onclick = open;
+    // 내 편지에는 "내 소원" 표시가 있고, 준비한 소원은 모두 같은 이름이라 닉네임을 붙이지 않는다
+    if (it.mine || it.seed) return [b];
+    // 편지가 흔들려도 글씨는 똑바로 있게 편지 밖에 둔다
+    const nick = h("span", { class: "wall-nick", textContent: shortNick(it.nickname) });
+    nick.setAttribute("aria-hidden", "true");
+    nick.style.left = b.style.left;
+    nick.style.top = b.style.top;
+    nick.onclick = open;
+    return [b, nick];
   };
 
   const updateMore = () => {

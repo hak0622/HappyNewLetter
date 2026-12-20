@@ -2146,7 +2146,7 @@ button {
 .wall-badge {
   position: absolute;
   right: -10px;
-  bottom: -14px;
+  top: -8px;
   padding: 2px 7px;
   border-radius: 10px;
   background: #fff;
@@ -2168,10 +2168,17 @@ button {
   font-weight: 400;
 }
 
-/* 내 소원은 아래 가운데에 "내 소원" 표시가 있어서, 하트 수는 오른쪽 위로 옮긴다 */
-.wall-letter.mine .wall-badge {
-  top: -8px;
-  bottom: auto;
+/* 편지 아래 닉네임 (하트 수는 오른쪽 위에 있어 겹치지 않는다) */
+.wall-nick {
+  position: absolute;
+  margin-top: calc(min(64px, 16.5vw) * 0.71 + 11px);
+  transform: translateX(-50%);
+  font-size: 13px;
+  line-height: 1;
+  color: #fff;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px rgba(60, 45, 110, 0.75);
+  cursor: pointer;
 }
 
 @keyframes wall-sway {
