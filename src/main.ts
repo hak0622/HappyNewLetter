@@ -231,6 +231,9 @@ function openHill(hill: Hill, mode: "owner" | "friend", back?: () => void): void
       cheerOpened: () => {
         if (hill.id === linkHillId) journey.once("friend_2_write");
       },
+      introChoice: (kind) => {
+        if (hill.id === linkHillId) journey.once(`friend_intro_${kind}`);
+      },
       cheer: async (nick, message) => {
         if (!nickname) {
           nickname = nick;

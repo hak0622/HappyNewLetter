@@ -13,6 +13,10 @@ export type StepEvent =
   | "step_5_done"
   // 친구 링크로 들어온 사람
   | "friend_1_open"
+  // 첫 안내 카드에서: 응원 문구를 골랐다 / 직접 쓰기 / 그냥 닫았다
+  | "friend_intro_quick"
+  | "friend_intro_own"
+  | "friend_intro_skip"
   | "friend_2_write"
   | "friend_3_sent"
   | "friend_4_make_mine"

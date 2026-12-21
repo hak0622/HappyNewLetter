@@ -2939,3 +2939,47 @@ button {
   font-weight: 700;
   color: #5a4f7a;
 }
+
+/* 친구 첫 안내 카드: 할 일 한 줄 + 응원 문구 버튼 */
+.intro-ask {
+  margin: 6px 0 0;
+  white-space: pre-line;
+  font-size: 17px;
+  line-height: 1.35;
+  color: #2b2550;
+}
+
+.quick-cheers {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.quick-cheer {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 12px;
+  border-radius: 14px;
+  border: 1.5px solid #e7dcef;
+  background: #fff;
+  color: #3c3489;
+  font-family: inherit;
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.quick-cheer:active {
+  transform: scale(0.98);
+  border-color: #d9463f;
+}
+
+.intro-card .link-btn {
+  margin-top: 4px;
+  min-height: 44px;
+  color: #5b5374;
+  opacity: 1;
+}

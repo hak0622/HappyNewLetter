@@ -33,6 +33,8 @@ export interface HillViewActions {
   makeMine(): void;
   /** 응원 쓰기 창을 열었다 (기록용) */
   cheerOpened(): void;
+  /** 친구 첫 안내 카드에서 고른 것: 응원 문구 / 직접 쓰기 / 그냥 닫기 */
+  introChoice(kind: "quick" | "own" | "skip"): void;
   /** 친구가 응원을 단다. 성공하면 바뀐 언덕을 돌려준다 */
   cheer(nickname: string, message: string): Promise<Hill>;
   /** 친구가 자기 응원을 취소한다 */
@@ -76,6 +78,9 @@ const MAX_ON_ROPE = RECENT_CHEERS;
 const MILESTONES = [5, 10, 30, 50, 100, 200, 300, 500];
 
 /** 친구가 쓴 편지가 언제 열리는지 한 줄로 */
+/** 친구 첫 안내 카드의 응원 문구: 320 폭 폰에서도 한 줄 (띄어쓰기·이모지 포함 약 190px 안) */
+export const QUICK_CHEERS = ["지난 한 해 정말 고생 많았어 💛", "새해엔 모든 일이 잘될 거야 ✨", "원하는 소원 꼭 이루길 바래 🍀"];
+
 function whenOpens(hill: Hill): string {
   if (hill.sunriseSeenAt) return "편지는 바로 전해져요";
   if (isNewYear()) return "편지는 비밀로 간직했다가, 우체통 주인이 해돋이를 보면 열려요";
@@ -340,7 +345,7 @@ export function showHill(
         );
       } else {
         bottom.append(
-          wrap(btn("응원 편지 쓰기", openCheerForm)),
+          wrap(btn("응원 편지 쓰기", () => openCheerForm())),
           h("div", { class: "sub-actions" }, h("button", { class: "link-btn", textContent: mineLabel, onclick: click(a.makeMine) })),
         );
       }
@@ -886,7 +891,8 @@ export function showHill(
     setTimeout(() => f.input.focus(), 50);
   }
 
-  function openCheerForm(): void {
+  /** preset: 안내 카드에서 고른 응원 문구 (편지 칸에 미리 채워 두고, 고쳐 써도 된다) */
+  function openCheerForm(preset = ""): void {
     if (opts.self) return; // 내 우체통에는 응원을 쓰지 않는다
     a.cheerOpened();
     let close = () => {};
@@ -918,7 +924,7 @@ export function showHill(
       setTimeout(() => el.isConnected && showCheered(nick.input.value.trim()), 1300);
     };
     const nick = inputField({ value: opts.myNickname, max: NICKNAME_MAX, placeholder: "내 닉네임", enterKeyHint: "next", onEnter: () => msg.input.focus() });
-    const msg = inputField({ value: "", max: CHEER_MAX, placeholder: "예: 너라면 꼭 이룰 거야!", enterKeyHint: "done", onEnter: click(() => void submit()), multiline: true });
+    const msg = inputField({ value: preset, max: CHEER_MAX, placeholder: "예: 너라면 꼭 이룰 거야!", enterKeyHint: "done", onEnter: click(() => void submit()), multiline: true });
     const sendBtn = h("button", { class: "btn", textContent: "편지 보내기", onclick: click(() => void submit()) });
     const face = h("span", { class: "char-still small" }, charImg(hill.character, 44));
     const el2 = h(
@@ -944,41 +950,52 @@ export function showHill(
     );
     el2.addEventListener("overlay:dismiss", () => close());
     close = pushOverlay(el2);
-    setTimeout(() => (opts.myNickname ? msg : nick).input.focus(), 50);
+    setTimeout(() => {
+      const f = opts.myNickname ? msg : nick;
+      f.input.focus();
+      // 고른 문구 뒤에서 바로 이어 쓸 수 있게 커서를 끝에 둔다
+      if (preset && f === msg) msg.input.setSelectionRange(preset.length, preset.length);
+    }, 50);
   }
 
-  /** 친구가 처음 들어왔을 때: 이 언덕이 뭔지, 왜 응원하면 좋은지 */
+  /** 친구가 처음 들어왔을 때: 할 일 하나(응원 한마디)를 바로 보여 주고, 문구를 고르면 편지 창이 채워진 채로 열린다 */
   function showIntro(): void {
     let close = () => {};
-    const n = letterCount(hill);
-    const how = hill.sunriseSeenAt
-      ? "이미 해가 뜬 우체통이에요. 편지를 보내면 바로 전해져요"
-      : n > 0
-        ? `지금까지 응원 편지 ${n}통이 모였어요. 편지는 몇 통이든 보낼 수 있어요`
-        : "아직 편지가 없어요. 첫 응원 편지를 보내 주세요";
-    const ch = getCharacter(hill.character);
+    let chosen = false;
+    const pick = (kind: "quick" | "own", preset = "") => {
+      chosen = true;
+      a.introChoice(kind);
+      close();
+      openCheerForm(preset);
+    };
+    const skip = () => {
+      if (!chosen) a.introChoice("skip");
+      chosen = true;
+      close();
+    };
     const el2 = h(
       "section",
       { class: "screen dim" },
       h(
         "div",
         { class: "panel light intro-card" },
-        h("span", { class: "char-still" }, charImg(hill.character, 96)),
-        h("p", { class: "intro-who", textContent: `${hill.nickname}님이 새해 소원을 빌었어요` }),
+        h("span", { class: "char-still" }, charImg(hill.character, 88)),
+        h("p", { class: "intro-ask", textContent: `${hill.nickname}님에게\n새해 응원 한마디 남겨 주세요` }),
         h("p", { class: `detail-wish ${wishSize(hill.wish)}`, textContent: `“${hill.wish}”` }),
-        h("p", { class: "notice", textContent: `${ch.name} · ${ch.meaning}` }),
-        h("p", { class: "sub", textContent: how }),
-        hill.sunriseSeenAt ? null : h("p", { class: "intro-secret", textContent: whenOpens(hill) }),
+        h("p", {
+          class: "intro-secret",
+          textContent: hill.sunriseSeenAt ? "편지는 바로 전해져요" : isNewYear() ? "우체통 주인이 해돋이를 보면 열려요" : "1월 1일 0시에 한꺼번에 열려요",
+        }),
         h(
           "div",
-          { class: "actions col" },
-          h("button", { class: "btn", textContent: "응원 편지 써 주기", onclick: click(() => (close(), openCheerForm())) }),
-          h("button", { class: "link-btn", textContent: "먼저 둘러볼게요", onclick: click(() => close()) }),
+          { class: "quick-cheers" },
+          ...QUICK_CHEERS.map((t) => h("button", { class: "quick-cheer", type: "button", textContent: t, onclick: click(() => pick("quick", t)) })),
         ),
+        h("button", { class: "link-btn", textContent: "직접 쓸게요", onclick: click(() => pick("own")) }),
       ),
     );
-    el2.addEventListener("click", (e) => e.target === el2 && close());
-    el2.addEventListener("overlay:dismiss", () => close());
+    el2.addEventListener("click", (e) => e.target === el2 && skip());
+    el2.addEventListener("overlay:dismiss", () => skip());
     close = pushOverlay(el2);
   }
 
