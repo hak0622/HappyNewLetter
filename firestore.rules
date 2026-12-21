@@ -25,6 +25,9 @@ service cloud.firestore {
     function hillPath(hillId) { return /databases/$(database)/documents/hills/$(hillId); }
     function skyPath(hillId) { return /databases/$(database)/documents/sky/$(hillId); }
     function isCharacter(v) { return v in ['yangyang', 'beom', 'bokbok', 'dal']; }
+    // 모두의 소원의 "바뀐 시각"(updatedAt): 새 앱만 쓴다. 쓰면 반드시 서버 시각이어야 하고, 예전 앱처럼 안 써도 된다
+    function stampOnCreate() { return !request.resource.data.keys().hasAny(['updatedAt']) || request.resource.data.updatedAt == request.time; }
+    function stampOnUpdate() { return !changed().hasAny(['updatedAt']) || request.resource.data.updatedAt == request.time; }
     function keyPath(hillId) { return /databases/$(database)/documents/hills/$(hillId)/private/key; }
     // 열쇠: 예측할 수 없는 긴 글자 (앱은 43글자를 만든다)
     function isSecret(v) { return v is string && v.size() >= 40 && v.size() <= 100; }
@@ -51,7 +54,7 @@ service cloud.firestore {
       // 3) 주인: 받은 응원을 숨기면 개수를 1 내린다
       // 4) 친구: 자기 응원을 취소하면 개수를 1 내린다 (같은 묶음에서 숨기지 않은 자기 응원 문서를 지울 때만)
       // 5) 주인 되찾기: 같은 묶음에서 지금 열쇠를 내밀고(proof) 새 열쇠로 바꿀 때만 ownerUid를 나로 바꾼다
-      // 6) 주인: 소원 글 고치기 (해돋이를 보기 전에만). 모두의 소원에 올라가 있으면 같은 묶음에서 거기 글도 똑같이 바꿔야 한다
+      // 6) 주인: 닉네임·소원 고치기 (해돋이를 보기 전에만). 모두의 소원에 올라가 있으면 같은 묶음에서 거기도 똑같이 바꿔야 한다
       allow update: if signedIn() && (
         (
           resource.data.ownerUid != uid()
@@ -89,10 +92,14 @@ service cloud.firestore {
           && getAfter(keyPath(hillId)).data.proof == get(keyPath(hillId)).data.secret
         ) || (
           resource.data.ownerUid == uid()
-          && changed().hasOnly(['wish'])
+          && changed().hasOnly(['wish', 'nickname'])
           && resource.data.sunriseSeen == false
           && text(request.resource.data.wish, 1, 50)
-          && (!exists(skyPath(hillId)) || getAfter(skyPath(hillId)).data.wish == request.resource.data.wish)
+          && text(request.resource.data.nickname, 1, 8)
+          && (!exists(skyPath(hillId)) || (
+            getAfter(skyPath(hillId)).data.wish == request.resource.data.wish
+            && getAfter(skyPath(hillId)).data.nickname == request.resource.data.nickname
+          ))
         )
       );
       allow delete: if false;
@@ -171,7 +178,8 @@ service cloud.firestore {
       allow create: if signedIn()
         && getAfter(hillPath(hillId)).data.ownerUid == uid()
         && getAfter(hillPath(hillId)).data.hidden == false
-        && request.resource.data.keys().hasOnly(['ownerUid', 'nickname', 'character', 'wish', 'sunriseSeenAt', 'reportCount'])
+        && request.resource.data.keys().hasOnly(['ownerUid', 'nickname', 'character', 'wish', 'sunriseSeenAt', 'updatedAt', 'reportCount'])
+        && stampOnCreate()
         && request.resource.data.ownerUid == uid()
         && request.resource.data.nickname == getAfter(hillPath(hillId)).data.nickname
         && request.resource.data.character == getAfter(hillPath(hillId)).data.character
@@ -180,10 +188,11 @@ service cloud.firestore {
         && request.resource.data.reportCount == 0;
       // 신고: 신고 문서를 새로 만드는 묶음에서만 1 올린다
       // 주인 되찾기: 언덕 주인이 된 사람(위 hills 규칙 5)만 여기 주인도 나로 바꾼다
-      // 소원 고치기: 주인만, 같은 묶음에서 고친 언덕 글과 똑같을 때만 (위 hills 규칙 6)
+      // 닉네임·소원 고치기: 주인만, 같은 묶음에서 고친 언덕과 똑같을 때만 (위 hills 규칙 6)
       allow update: if signedIn() && (
         (
-          changed().hasOnly(['reportCount'])
+          changed().hasOnly(['reportCount', 'updatedAt'])
+          && stampOnUpdate()
           && request.resource.data.reportCount == resource.data.reportCount + 1
           && !exists(/databases/$(database)/documents/reports/$(hillId + '_' + uid()))
           && existsAfter(/databases/$(database)/documents/reports/$(hillId + '_' + uid()))
@@ -192,10 +201,12 @@ service cloud.firestore {
           && request.resource.data.ownerUid == uid()
           && get(hillPath(hillId)).data.ownerUid == uid()
         ) || (
-          changed().hasOnly(['wish'])
+          changed().hasOnly(['wish', 'nickname', 'updatedAt'])
+          && stampOnUpdate()
           && resource.data.ownerUid == uid()
           && getAfter(hillPath(hillId)).data.ownerUid == uid()
           && request.resource.data.wish == getAfter(hillPath(hillId)).data.wish
+          && request.resource.data.nickname == getAfter(hillPath(hillId)).data.nickname
         )
       );
       allow delete: if false;

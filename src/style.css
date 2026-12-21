@@ -2930,3 +2930,12 @@ button {
   text-align: center;
   word-break: keep-all;
 }
+
+/* 닉네임·소원 수정 창의 칸 이름 */
+.panel .field-label {
+  margin: 10px 2px 6px;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 700;
+  color: #5a4f7a;
+}

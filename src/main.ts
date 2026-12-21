@@ -262,12 +262,17 @@ function openHill(hill: Hill, mode: "owner" | "friend", back?: () => void): void
         journey.once("letters_open");
         return current;
       },
-      editWish: async (wish) => {
+      editHill: async (patch) => {
         try {
-          current = await hills.editWish(hill.id, wish);
+          current = await hills.editHill(hill.id, patch);
         } catch (e) {
           journey.fail("fail_edit");
           throw e;
+        }
+        // 바꾼 닉네임은 다음에 편지를 쓸 때도 미리 채워 둔다
+        if (patch.nickname !== undefined) {
+          nickname = patch.nickname;
+          await updatePrefs({ nickname: patch.nickname });
         }
         return current;
       },

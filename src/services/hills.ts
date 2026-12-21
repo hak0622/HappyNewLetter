@@ -127,6 +127,9 @@ export function hasCheered(h: Hill, key: string): boolean {
   return h.cheers.some((c) => c.fromKey === key);
 }
 
+/** 주인이 고칠 수 있는 것 (바뀐 칸만 담는다) */
+export type HillEdit = { wish?: string; nickname?: string };
+
 export interface HillStore {
   get(id: string): Promise<Hill | null>;
   create(input: Omit<Hill, "id" | "createdAt" | "cheers">): Promise<Hill>;
@@ -134,8 +137,8 @@ export interface HillStore {
   /** 내가 단 응원 취소 (주인이 숨긴 응원은 취소할 수 없다) */
   removeCheer(hillId: string, fromKey: string): Promise<Hill>;
   markSunriseSeen(hillId: string): Promise<Hill>;
-  /** 주인이 소원 글을 고친다 (모두의 소원에 올라간 글도 같이 바뀐다) */
-  editWish(hillId: string, wish: string): Promise<Hill>;
+  /** 주인이 닉네임·소원을 고친다. 바뀐 것만 넘긴다 (모두의 소원에 올라간 글도 같은 묶음에서 바뀐다) */
+  editHill(hillId: string, patch: HillEdit): Promise<Hill>;
   /**
    * 이 기기에 그 언덕의 비밀 열쇠가 있으면 주인을 나(myKey)로 되찾는다 (로그인 정보가 지워져 바뀐 경우).
    * 되찾았으면 언덕, 열쇠가 없거나 맞지 않으면 null
@@ -261,10 +264,11 @@ export class LocalHillStore implements HillStore {
     });
   }
 
-  editWish(hillId: string, wish: string): Promise<Hill> {
+  editHill(hillId: string, patch: HillEdit): Promise<Hill> {
     return this.update(hillId, (h) => {
-      if (h.sunriseSeenAt) throw new Error("편지를 연 뒤에는 소원을 수정할 수 없어요");
-      h.wish = wish;
+      if (h.sunriseSeenAt) throw new Error("편지를 연 뒤에는 수정할 수 없어요");
+      if (patch.wish !== undefined) h.wish = patch.wish;
+      if (patch.nickname !== undefined) h.nickname = patch.nickname;
     });
   }
 

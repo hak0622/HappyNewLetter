@@ -27,7 +27,7 @@ import {
 import { isCharacterId } from "../data/characters";
 import { platform } from "../platform";
 import { addSecret, hasSecret, keepOnly, newSecret, restoreSecrets, secretsOf } from "./ownerKeys";
-import { GOAL_OPTIONS, NEW_YEAR, RECENT_CHEERS, hasCheered, type Cheer, type Goal, type Hill, type HillStore } from "./hills";
+import { GOAL_OPTIONS, NEW_YEAR, RECENT_CHEERS, hasCheered, type Cheer, type Goal, type Hill, type HillEdit, type HillStore } from "./hills";
 
 /**
  * Firestore에 저장하는 언덕. 규칙은 firestore.rules (주인만 메시지 읽기, 한 사람 한 번 응원 등).
@@ -53,14 +53,36 @@ import { GOAL_OPTIONS, NEW_YEAR, RECENT_CHEERS, hasCheered, type Cheer, type Goa
 const SKY_LIMIT = 60;
 /** 신고가 이만큼 쌓인 소원은 모두의 소원에서 뺀다 */
 const REPORT_HIDE = 3;
+
+/**
+ * 기기에 저장해 두는 모두의 소원 목록.
+ * at: 예전 앱이 올린 새 소원을 마지막으로 물어본 시각, full: 마지막으로 전부 읽은 시각, checked: 바뀐 것을 마지막으로 물어본 시각.
+ * mark: 지금까지 받은 가장 늦은 "바뀐 시각"(서버 시각). 폰 시계가 틀려도 빠뜨리지 않게 서버 시각으로 기억한다
+ */
+type SkyCache = { at: number; full: number; checked?: number; mark?: { s: number; n: number }; list: Hill[] };
+
+/** 서버의 "바뀐 시각"을 비교하기 쉬운 꼴로 (없으면 null) */
+function markOf(v: unknown): { s: number; n: number } | null {
+  return v instanceof Timestamp ? { s: v.seconds, n: v.nanoseconds } : null;
+}
+function later(a: { s: number; n: number } | null | undefined, b: { s: number; n: number } | null | undefined) {
+  if (!a) return b ?? undefined;
+  if (!b) return a;
+  return a.s > b.s || (a.s === b.s && a.n > b.n) ? a : b;
+}
 const REPORTED_KEY = "reported";
 /** 모두의 소원 목록을 이 기기에 저장해 두는 곳 (앱을 다시 켜도 60개를 또 읽지 않게) */
 const SKY_KEY = "skyCache";
-/** 이 시간마다 한 번은 목록을 전부 다시 읽는다 (지운 소원·신고로 숨긴 소원 반영) */
-const SKY_FULL_MS = 30 * 60_000;
+/**
+ * 이 시간마다 한 번은 목록을 전부 다시 읽는다. 새 앱은 새 소원·고친 소원·신고를 "바뀐 시각"(updatedAt)으로
+ * 바로 받아 오므로, 전부 읽기는 예전 앱이 바꾼 것과 서버에서 지운 소원을 위한 안전장치다
+ */
+const SKY_FULL_MS = 24 * 60 * 60_000;
+/** 모두의 소원을 열 때마다 바뀐 것을 물어보되, 이 시간 안에 다시 열면 묻지 않는다 (빠르게 들락거려도 읽기가 쌓이지 않게) */
+const SKY_CHECK_MS = 10_000;
 /** 같은 소원(하트) 개수를 이 기기에 저장해 두는 곳과 다시 읽는 시간. 하트 수는 조금 늦어도 괜찮다 */
 const SAME_KEY = "sameCache";
-const SAME_MS = 30 * 60_000;
+const SAME_MS = 3 * 60 * 60_000;
 /** 모두의 소원 목록, 같은 소원 개수를 다시 쓰는 시간 */
 const CACHE_MS = 5 * 60_000;
 /** 화면에서 언덕이 사라진 뒤에도 구독을 잠깐 남겨 둔다 (하늘 → 언덕 → 하늘 왕복 때 다시 읽지 않게) */
@@ -139,8 +161,8 @@ export class FirebaseHillStore implements HillStore {
   private messages = new Map<string, Map<string, string>>();
   /** 언덕 id → 전체 응원 문서. 받은 편지함에서 한 번 다 읽은 뒤에는 새로 온 것만 더 읽는다 */
   private allCheers = new Map<string, Map<string, DocumentSnapshot<DocumentData>>>();
-  /** 모두의 소원 목록. at: 마지막으로 서버에 물어본 시각, full: 마지막으로 전부 읽은 시각 */
-  private sky?: { at: number; full: number; list: Hill[] };
+  /** 모두의 소원 목록 */
+  private sky?: SkyCache;
   /** 내 소원을 올리거나 주인을 바꿔서 목록을 바로 다시 물어야 할 때 */
   private skyStale: "new" | "all" | null = null;
   private same = new Map<string, { at: number; count: number }>();
@@ -567,34 +589,40 @@ export class FirebaseHillStore implements HillStore {
     return null;
   }
 
-  async editWish(hillId: string, wish: string): Promise<Hill> {
+  async editHill(hillId: string, patch: HillEdit): Promise<Hill> {
+    // 바뀐 칸만 쓴다. 닉네임과 소원을 함께 바꿔도 문서마다 한 번씩만 쓴다
+    const fields: HillEdit = {};
+    if (patch.wish !== undefined) fields.wish = patch.wish;
+    if (patch.nickname !== undefined) fields.nickname = patch.nickname;
+    if (!Object.keys(fields).length) return this.after(hillId);
     const skyRef = doc(this.db, "sky", hillId);
-    // 모두의 소원에 올라간 소원이면 거기 글도 같은 묶음에서 바꾼다 (규칙이 두 글이 같은지 확인한다)
+    // 모두의 소원에 올라간 소원이면 거기 글도 같은 묶음에서 바꾼다 (규칙이 두 곳의 닉네임·소원이 같은지 확인한다)
     const sky = await readDoc(skyRef);
     const onSky = sky.exists();
     // 주인을 되찾을 때 모두의 소원 쪽 주인만 못 바꿨으면 지금 바꾼다 (안 그러면 소원을 영영 고칠 수 없다)
     if (onSky && sky.data().ownerUid !== this.uid()) await withTimeout(updateDoc(skyRef, { ownerUid: this.uid() }), GET_TIMEOUT_MS).catch(() => {});
     const batch = writeBatch(this.db);
-    batch.update(this.hillRef(hillId), { wish });
-    if (onSky) batch.update(skyRef, { wish });
+    batch.update(this.hillRef(hillId), fields);
+    // 모두의 소원에는 "바뀐 시각"도 같이 써서, 다른 사람이 열 때 고친 것만 바로 받아 가게 한다
+    if (onSky) batch.update(skyRef, { ...fields, updatedAt: serverTimestamp() });
     try {
       await withTimeout(batch.commit(), GET_TIMEOUT_MS);
     } catch (e) {
-      if (isDenied(e)) throw new Error("소원을 수정하지 못했어요. 내 우체통을 다시 불러온 뒤 시도해 주세요");
+      if (isDenied(e)) throw new Error("수정하지 못했어요. 내 우체통을 다시 불러온 뒤 시도해 주세요");
       throw e;
     }
     // 기기에 저장해 둔 모두의 소원 목록에도 바로 반영한다 (다시 읽지 않고)
     if (!this.sky) {
       try {
         const raw = await platform.storage.get(SKY_KEY);
-        if (raw) this.sky = JSON.parse(raw) as { at: number; full: number; list: Hill[] };
+        if (raw) this.sky = JSON.parse(raw) as SkyCache;
       } catch {
         /* 저장한 목록이 없으면 다음에 새로 읽는다 */
       }
     }
     const item = this.sky?.list.find((h) => h.id === hillId);
     if (item && this.sky) {
-      item.wish = wish;
+      Object.assign(item, fields);
       void platform.storage.set(SKY_KEY, JSON.stringify(this.sky)).catch(() => {});
     }
     return this.after(hillId);
@@ -626,7 +654,8 @@ export class FirebaseHillStore implements HillStore {
 
   /** 모두의 소원 문서 (sunriseSeenAt 이름은 예전 그대로 두고, 올린 시각으로 쓴다) */
   private skyDoc(h: Pick<Hill, "nickname" | "character" | "wish">) {
-    return { ownerUid: this.uid(), nickname: h.nickname, character: h.character, wish: h.wish, sunriseSeenAt: serverTimestamp(), reportCount: 0 };
+    const now = serverTimestamp();
+    return { ownerUid: this.uid(), nickname: h.nickname, character: h.character, wish: h.wish, sunriseSeenAt: now, updatedAt: now, reportCount: 0 };
   }
 
   async publish(hillId: string): Promise<void> {
@@ -656,26 +685,52 @@ export class FirebaseHillStore implements HillStore {
     if (!this.sky) {
       try {
         const raw = await platform.storage.get(SKY_KEY);
-        if (raw) this.sky = JSON.parse(raw) as { at: number; full: number; list: Hill[] };
+        if (raw) this.sky = JSON.parse(raw) as SkyCache;
       } catch {
         /* 저장한 목록이 없으면 새로 읽는다 */
       }
     }
     const sky = this.sky;
     const stale = this.skyStale;
+    const col = collection(this.db, "sky");
+    const readAll = async (mark?: { s: number; n: number }) => {
+      // 전부 다시 읽는다: 서버에서 지워진 소원과 예전 앱이 바꾼 것까지 반영한다
+      const snap = await readDocs(query(col, orderBy("sunriseSeenAt", "desc"), limit(SKY_LIMIT)));
+      for (const s of snap.docs) mark = later(mark, markOf(s.data().updatedAt));
+      this.sky = { at: now, full: now, checked: now, mark, list: snap.docs.filter((s) => (s.data().reportCount ?? 0) < REPORT_HIDE).map((s) => this.skyHill(s)) };
+    };
     if (!sky || stale === "all" || now - sky.full > SKY_FULL_MS) {
-      // 가끔은 전부 다시 읽는다: 지워지거나 신고로 숨겨진 소원을 반영한다
-      const snap = await readDocs(query(collection(this.db, "sky"), orderBy("sunriseSeenAt", "desc"), limit(SKY_LIMIT)));
-      this.sky = { at: now, full: now, list: snap.docs.filter((s) => (s.data().reportCount ?? 0) < REPORT_HIDE).map((s) => this.skyHill(s)) };
-    } else if (stale === "new" || now - sky.at > CACHE_MS) {
-      // 그 사이에는 새로 올라온 소원만 읽는다
-      const newest = Math.max(0, ...sky.list.map((h) => h.createdAt));
-      const snap = await readDocs(
-        query(collection(this.db, "sky"), where("sunriseSeenAt", ">", Timestamp.fromMillis(newest)), orderBy("sunriseSeenAt", "desc"), limit(SKY_LIMIT)),
+      await readAll(sky?.mark);
+    } else if (stale || !sky.checked || now - sky.checked > SKY_CHECK_MS) {
+      const byId = new Map(sky.list.map((h) => [h.id, h]));
+      let mark = sky.mark;
+      let at = sky.at;
+      // 1) 지난번 뒤에 바뀐 소원만 (새로 올라온 것, 닉네임·소원을 고친 것, 신고받은 것). 바뀐 게 없으면 읽기 1번
+      const changed = await readDocs(
+        mark
+          ? query(col, where("updatedAt", ">", new Timestamp(mark.s, mark.n)), orderBy("updatedAt", "desc"), limit(SKY_LIMIT))
+          : query(col, orderBy("updatedAt", "desc"), limit(SKY_LIMIT)),
       );
-      const added = snap.docs.filter((s) => (s.data().reportCount ?? 0) < REPORT_HIDE).map((s) => this.skyHill(s));
-      const ids = new Set(added.map((h) => h.id));
-      this.sky = { at: now, full: sky.full, list: [...added, ...sky.list.filter((h) => !ids.has(h.id))].slice(0, SKY_LIMIT) };
+      const apply = (s: DocumentSnapshot<DocumentData>) => {
+        mark = later(mark, markOf(s.data()?.updatedAt));
+        if ((s.data()?.reportCount ?? 0) >= REPORT_HIDE) byId.delete(s.id);
+        else byId.set(s.id, this.skyHill(s));
+      };
+      changed.docs.forEach(apply);
+      if (changed.docs.length >= SKY_LIMIT) {
+        // 그사이 너무 많이 바뀌었으면 하나씩 맞추지 않고 전부 다시 읽는다
+        await readAll(mark);
+      } else {
+        // 2) 예전 앱이 올린 새 소원은 바뀐 시각이 없다 → 5분마다 올린 시각으로 따로 묻는다
+        if (stale === "new" || now - sky.at > CACHE_MS) {
+          const newest = Math.max(0, ...sky.list.map((h) => h.createdAt));
+          const snap = await readDocs(query(col, where("sunriseSeenAt", ">", Timestamp.fromMillis(newest)), orderBy("sunriseSeenAt", "desc"), limit(SKY_LIMIT)));
+          snap.docs.forEach(apply);
+          at = now;
+        }
+        const list = [...byId.values()].sort((x, y) => y.createdAt - x.createdAt).slice(0, SKY_LIMIT);
+        this.sky = { at, full: sky.full, checked: now, mark, list };
+      }
     }
     if (this.sky !== sky) {
       this.skyStale = null;
@@ -705,7 +760,8 @@ export class FirebaseHillStore implements HillStore {
     await platform.storage.set(REPORTED_KEY, JSON.stringify([...reported]));
     const batch = writeBatch(this.db);
     batch.set(doc(this.db, "reports", `${hillId}_${me}`), { targetId: hillId, kind: "hill", reporterUid: me, createdAt: serverTimestamp() });
-    batch.update(doc(this.db, "sky", hillId), { reportCount: increment(1) });
+    // 바뀐 시각도 같이 써서, 신고로 숨겨질 소원이 다른 사람 목록에서도 바로 빠지게 한다
+    batch.update(doc(this.db, "sky", hillId), { reportCount: increment(1), updatedAt: serverTimestamp() });
     // 이미 신고했으면 규칙에서 막힌다 → 이 기기에서는 이미 숨겼으니 그대로 둔다
     await withTimeout(batch.commit(), GET_TIMEOUT_MS).catch(() => {});
   }

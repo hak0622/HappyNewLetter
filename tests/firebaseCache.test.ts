@@ -17,7 +17,17 @@ vi.mock("../src/platform", () => ({
 vi.mock("../src/services/ownerKeys", () => ({ newSecret: () => "s", addSecret: async () => {} }));
 
 class Ts {
-  constructor(public ms: number) {}
+  ms: number;
+  /** 가짜는 밀리초 하나로, 진짜처럼 (초, 나노초)로도 만든다 */
+  constructor(a: number, n?: number) {
+    this.ms = n === undefined ? a : a * 1000 + n / 1e6;
+  }
+  get seconds() {
+    return Math.floor(this.ms / 1000);
+  }
+  get nanoseconds() {
+    return (this.ms - this.seconds * 1000) * 1e6;
+  }
   toMillis() {
     return this.ms;
   }
@@ -27,7 +37,8 @@ class Ts {
 }
 
 type Q = { kind: "query"; parts: unknown[] };
-let skyDocs: { id: string; at: number; reportCount?: number }[] = [];
+/** at: 올린 시각, upd: 바뀐 시각 (예전 앱이 쓴 문서는 없다) */
+let skyDocs: { id: string; at: number; upd?: number; nick?: string; reportCount?: number }[] = [];
 let sameDocs: Record<string, number> = {};
 type CheerDoc = { id: string; at: number; hidden?: boolean };
 let serverCheers: CheerDoc[] = [];
@@ -54,9 +65,9 @@ vi.mock("firebase/firestore", () => ({
   documentId: () => "__id__",
   query: (col: { path: string }, ...parts: unknown[]): Q & { path: string } => ({ kind: "query", path: col.path, parts }),
   where: (field: string, op: string, value: unknown) => ({ where: [field, op, value] }),
-  orderBy: () => ({}),
+  orderBy: (field: string) => ({ orderBy: field }),
   limit: (n: number) => ({ limit: n }),
-  getDocsFromServer: async (q: { path: string; parts?: { where?: [string, string, unknown] }[] }) => {
+  getDocsFromServer: async (q: { path: string; parts?: { where?: [string, string, unknown]; orderBy?: string }[] }) => {
     if (offline > 0) {
       offline--;
       calls.push("offline");
@@ -64,14 +75,24 @@ vi.mock("firebase/firestore", () => ({
     }
     const w = q.parts?.find((p) => p.where)?.where;
     if (q.path === "sky") {
-      calls.push(w ? "sky-new" : "sky-all");
+      const byUpd = q.parts?.some((p) => p.orderBy === "updatedAt");
+      calls.push(byUpd ? "sky-changed" : w ? "sky-new" : "sky-all");
       const after = w ? (w[2] as Ts).ms : -1;
+      const key = (d: (typeof skyDocs)[number]) => (byUpd ? d.upd : d.at);
       const docs = skyDocs
-        .filter((d) => d.at > after)
-        .sort((a, b) => b.at - a.at)
+        .filter((d) => key(d) !== undefined && key(d)! > after)
+        .sort((a, b) => key(b)! - key(a)!)
         .map((d) => ({
           id: d.id,
-          data: () => ({ ownerUid: "o-" + d.id, nickname: d.id, character: "dal", wish: "w", sunriseSeenAt: new Ts(d.at), reportCount: d.reportCount ?? 0 }),
+          data: () => ({
+            ownerUid: "o-" + d.id,
+            nickname: d.nick ?? d.id,
+            character: "dal",
+            wish: "w",
+            sunriseSeenAt: new Ts(d.at),
+            ...(d.upd !== undefined ? { updatedAt: new Ts(d.upd) } : {}),
+            reportCount: d.reportCount ?? 0,
+          }),
         }));
       return { docs };
     }
@@ -117,44 +138,62 @@ describe("서버 읽기 캐시", () => {
     serverDocs = {};
     now = 1_000_000;
     vi.spyOn(Date, "now").mockImplementation(() => now);
-    skyDocs = Array.from({ length: 5 }, (_, i) => ({ id: "s" + i, at: 1000 + i }));
+    skyDocs = Array.from({ length: 5 }, (_, i) => ({ id: "s" + i, at: 1000 + i, upd: 1000 + i }));
     sameDocs = { s1: 3 };
   });
 
   const make = () => new FirebaseHillStore({} as never, () => "me");
 
-  it("모두의 소원: 5분 안에는 다시 읽지 않고, 그 뒤엔 새 소원만, 30분마다 전부", async () => {
+  it("모두의 소원: 열 때마다 바뀐 것만 묻고(10초 안엔 안 묻는다), 하루에 한 번 전부", async () => {
     const a = make();
     expect(await a.listSky()).toHaveLength(5);
     expect(calls).toEqual(["sky-all"]);
 
-    now += 60_000;
+    now += 5_000;
     await a.listSky();
-    expect(calls).toEqual(["sky-all"]); // 1분 뒤: 서버에 안 묻는다
+    expect(calls).toEqual(["sky-all"]); // 10초 안에 다시 열면 서버에 안 묻는다
 
-    // 앱을 껐다 켜도(새 객체) 저장해 둔 목록을 쓴다
+    // 다른 사람이 닉네임을 고쳤다 → 다시 열면 고친 것만 받아 바로 보인다
+    skyDocs[1].nick = "새이름";
+    skyDocs[1].upd = 6000;
+    now += 60_000;
+    let list = await a.listSky();
+    expect(calls).toEqual(["sky-all", "sky-changed"]);
+    expect(list.find((h) => h.id === "s1")?.nickname).toBe("새이름");
+
+    // 앱을 껐다 켜도(새 객체) 저장해 둔 목록과 "어디까지 봤는지"를 이어서 쓴다 → 바뀐 게 없으면 묻기 한 번
     const b = make();
-    await b.listSky();
-    expect(calls).toEqual(["sky-all"]);
+    now += 60_000;
+    list = await b.listSky();
+    expect(calls).toEqual(["sky-all", "sky-changed", "sky-changed"]);
+    expect(list.find((h) => h.id === "s1")?.nickname).toBe("새이름");
 
-    skyDocs.push({ id: "s9", at: 5000 });
-    now += 6 * 60_000;
-    const list = await b.listSky();
-    expect(calls).toEqual(["sky-all", "sky-new"]);
-    expect(list[0].id).toBe("s9");
-    expect(list).toHaveLength(6);
-
-    // 신고로 숨겨지거나 지워진 소원은 30분마다 전부 읽을 때 빠진다
-    skyDocs = skyDocs.filter((d) => d.id !== "s2");
+    // 새 앱이 올린 새 소원, 신고로 숨겨질 소원도 같은 한 번에 잡힌다
+    skyDocs.push({ id: "s9", at: 7000, upd: 7000 });
     skyDocs[0].reportCount = 3;
-    now += 31 * 60_000;
-    const later = await b.listSky();
+    skyDocs[0].upd = 7001;
+    now += 60_000;
+    list = await b.listSky();
+    expect(calls.at(-1)).toBe("sky-changed");
+    expect(list[0].id).toBe("s9");
+    expect(list.map((h) => h.id)).not.toContain("s0");
+
+    // 예전 앱이 올린 새 소원(바뀐 시각 없음)은 5분마다 올린 시각으로 따로 묻는다
+    skyDocs.push({ id: "s8", at: 8000 });
+    now += 6 * 60_000;
+    list = await b.listSky();
+    expect(calls.slice(-2)).toEqual(["sky-changed", "sky-new"]);
+    expect(list[0].id).toBe("s8");
+
+    // 서버에서 지운 소원은 하루에 한 번 전부 읽을 때 빠진다
+    skyDocs = skyDocs.filter((d) => d.id !== "s2");
+    now += 24 * 60 * 60_000;
+    list = await b.listSky();
     expect(calls.at(-1)).toBe("sky-all");
-    expect(later.map((h) => h.id)).not.toContain("s2");
-    expect(later.map((h) => h.id)).not.toContain("s0");
+    expect(list.map((h) => h.id)).not.toContain("s2");
   });
 
-  it("같은 소원 개수: 저장해 두고 30분 안에는 다시 읽지 않는다", async () => {
+  it("같은 소원 개수: 저장해 두고 3시간 안에는 다시 읽지 않는다", async () => {
     const a = make();
     expect(await a.sameCounts(["s0", "s1"])).toEqual({ s0: 0, s1: 3 });
     expect(calls).toEqual(["same:2"]);
@@ -162,7 +201,10 @@ describe("서버 읽기 캐시", () => {
     now += 10 * 60_000;
     expect(await b.sameCounts(["s0", "s1", "s2"])).toEqual({ s0: 0, s1: 3, s2: 0 });
     expect(calls).toEqual(["same:2", "same:1"]); // 새로 본 s2만 읽는다
-    now += 31 * 60_000;
+    now += 60 * 60_000;
+    await b.sameCounts(["s1"]);
+    expect(calls).toHaveLength(2); // 1시간 뒤에도 다시 안 읽는다
+    now += 3 * 60 * 60_000;
     await b.sameCounts(["s1"]);
     expect(calls.at(-1)).toBe("same:1");
   });

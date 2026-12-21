@@ -126,6 +126,20 @@ describe("checkCheer", () => {
   });
 });
 
+describe("닉네임·소원 고치기 (흉내 서버)", () => {
+  it("넘긴 것만 바뀌고, 편지를 연 뒤에는 못 고친다", async () => {
+    mem.clear();
+    const store = new LocalHillStore();
+    const hill = await store.create({ ownerKey: "owner", nickname: "해달", character: "beom", wish: "합격", goal: 5 });
+    const a = await store.editHill(hill.id, { nickname: "새이름" });
+    expect([a.nickname, a.wish]).toEqual(["새이름", "합격"]);
+    const b = await store.editHill(hill.id, { nickname: "또이름", wish: "건강" });
+    expect([b.nickname, b.wish]).toEqual(["또이름", "건강"]);
+    await store.markSunriseSeen(hill.id);
+    await expect(store.editHill(hill.id, { nickname: "늦은이름" })).rejects.toThrow();
+  });
+});
+
 describe("비밀 열쇠로 내 언덕 되찾기 (흉내 서버)", () => {
   it("만든 기기는 로그인 정보가 바뀌어도 주인을 되찾는다", async () => {
     mem.clear();

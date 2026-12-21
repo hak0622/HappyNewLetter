@@ -13,6 +13,7 @@ import {
   visibleCheers,
   type Cheer,
   type Hill,
+  type HillEdit,
 } from "../services/hills";
 import { platform } from "../platform";
 import { isPopular } from "../services/sameWish";
@@ -37,8 +38,8 @@ export interface HillViewActions {
   /** 친구가 자기 응원을 취소한다 */
   uncheer(): Promise<Hill>;
   sunriseSeen(): Promise<Hill>;
-  /** 주인이 소원 글을 고친다. 성공하면 바뀐 언덕을 돌려준다 */
-  editWish(wish: string): Promise<Hill>;
+  /** 주인이 닉네임·소원을 고친다 (바뀐 것만 넘긴다). 성공하면 바뀐 언덕을 돌려준다 */
+  editHill(patch: HillEdit): Promise<Hill>;
   hideCheer(c: Cheer): Promise<Hill>;
   /** 응원을 빠짐없이 담은 언덕 (받은 편지 목록을 열 때) */
   loadAll(): Promise<Hill>;
@@ -161,9 +162,9 @@ export function showHill(
   if (owner) {
     sign.classList.add("editable");
     sign.setAttribute("role", "button");
-    sign.setAttribute("aria-label", "소원 수정하기");
+    sign.setAttribute("aria-label", "닉네임과 소원 수정하기");
     sign.tabIndex = 0;
-    sign.addEventListener("click", click(() => openWishEdit()));
+    sign.addEventListener("click", click(() => openHillEdit()));
   }
 
   const el = h("section", { class: "screen hill" }, sky, strings, stage, top, bottom);
@@ -820,24 +821,30 @@ export function showHill(
     else celebrate(was);
   }
 
-  /** 주인: 소원 글 고치기 (모두의 소원에 올라간 글도 같이 바뀐다) */
-  function openWishEdit(): void {
-    if (hill.sunriseSeenAt) return; // 편지를 받은 뒤에는 소원을 바꾸지 않는다 (새 소원 빌기로)
+  /** 주인: 닉네임·소원 고치기 (모두의 소원에 올라간 것도 같이 바뀐다). 바뀐 것만 한 번에 저장한다 */
+  function openHillEdit(): void {
+    if (hill.sunriseSeenAt) return; // 편지를 받은 뒤에는 바꾸지 않는다 (새 소원 빌기로)
     let close = () => {};
     let saving = false;
     const submit = async () => {
       if (saving) return;
-      const r = checkWish(f.input.value);
-      if (!r.ok) return void (f.error.textContent = r.reason);
+      const rn = checkNickname(nick.input.value);
+      if (!rn.ok) return void (nick.error.textContent = rn.reason);
+      const rw = checkWish(f.input.value);
+      if (!rw.ok) return void (f.error.textContent = rw.reason);
+      const patch: HillEdit = {};
+      const name = nick.input.value.trim();
       const wish = f.input.value.trim();
-      if (wish === hill.wish) return close();
+      if (name !== hill.nickname) patch.nickname = name;
+      if (wish !== hill.wish) patch.wish = wish;
+      if (!patch.nickname && !patch.wish) return close(); // 바뀐 게 없으면 쓰지 않는다
       saving = true;
       saveBtn.disabled = true;
       saveBtn.textContent = "수정하는 중…";
       try {
-        hill = await a.editWish(wish);
+        hill = await a.editHill(patch);
       } catch (e) {
-        const why = reason(e, "소원을 수정하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요");
+        const why = reason(e, "수정하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요");
         if (!el2.isConnected) return toast(why, 3500); // 기다리다 창을 닫았어도 실패는 알려 준다
         f.error.textContent = why;
         saving = false;
@@ -847,8 +854,9 @@ export function showHill(
       }
       close();
       renderAll();
-      toast("소원을 수정했어요");
+      toast(patch.nickname && patch.wish ? "닉네임과 소원을 수정했어요" : patch.nickname ? "닉네임을 수정했어요" : "소원을 수정했어요");
     };
+    const nick = inputField({ value: hill.nickname, max: NICKNAME_MAX, placeholder: "내 닉네임", enterKeyHint: "next", onEnter: () => f.input.focus() });
     const f = inputField({ value: hill.wish, max: WISH_MAX, placeholder: "예: 온 가족이 건강하기를", enterKeyHint: "done", onEnter: click(() => void submit()) });
     const saveBtn = h("button", { class: "btn", textContent: "수정하기", onclick: click(() => void submit()) });
     const el2 = h(
@@ -857,8 +865,12 @@ export function showHill(
       h(
         "div",
         { class: "panel light" },
-        h("p", { class: "result-title", textContent: "소원 수정" }),
-        h("p", { class: "sub", textContent: "수정한 소원은 모두의 소원에도 바로 바뀌어요" }),
+        h("p", { class: "result-title", textContent: "닉네임과 소원 수정" }),
+        h("p", { class: "sub", textContent: "닉네임과 소원은 모두에게 보여요" }),
+        h("p", { class: "field-label", textContent: "닉네임" }),
+        nick.wrap,
+        nick.error,
+        h("p", { class: "field-label", textContent: "소원" }),
         f.wrap,
         f.error,
         h(

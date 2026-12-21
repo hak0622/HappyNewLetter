@@ -320,7 +320,7 @@ describe("빈 곳 보강", () => {
     await assertFails(updateDoc(doc(db(FRIEND), "hills", "h1", "messages", FRIEND), { message: "바꿈" }));
     await assertFails(deleteDoc(doc(db(OWNER), "hills", "h1", "cheers", FRIEND)));
     await assertFails(deleteDoc(doc(db(OWNER), "hills", "h1")));
-    await assertFails(updateDoc(doc(db(OWNER), "hills", "h1"), { nickname: "바꾼 이름" }));
+    await assertFails(updateDoc(doc(db(OWNER), "hills", "h1"), { character: "dal" }));
     await assertFails(updateDoc(doc(db(OWNER), "hills", "h1"), { hidden: true }));
   });
   it("신고 내용은 아무도 못 읽는다", async () => {
@@ -462,6 +462,96 @@ describe("소원 고치기", () => {
     b2.update(doc(d, "hills", "h1"), { wish: "새 소원" });
     b2.update(doc(d, "sky", "h1"), { wish: "새 소원", reportCount: 0, nickname: "다른 이름" });
     await assertFails(b2.commit());
+  });
+});
+
+describe("닉네임 고치기", () => {
+  async function seedWithSky() {
+    await seedHill({ goal: 0 });
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore() as unknown as Firestore, "sky", "h1"), { ownerUid: OWNER, nickname: "해달이", character: "beom", wish: "합격하기", sunriseSeenAt: new Date(), reportCount: 0 });
+    });
+  }
+  function nickBatch(d: Firestore, hillPatch: Record<string, string>, skyPatch: Record<string, string> | null = hillPatch) {
+    const b = writeBatch(d);
+    b.update(doc(d, "hills", "h1"), hillPatch);
+    if (skyPatch !== null) b.update(doc(d, "sky", "h1"), skyPatch);
+    return b;
+  }
+
+  it("주인은 닉네임만, 또는 닉네임과 소원을 함께 고칠 수 있다", async () => {
+    await seedWithSky();
+    await assertSucceeds(nickBatch(db(OWNER), { nickname: "새이름" }).commit());
+    await assertSucceeds(nickBatch(db(OWNER), { nickname: "또새이름", wish: "가족 모두 건강하기" }).commit());
+  });
+  it("모두의 소원에 없는 예전 언덕은 언덕 닉네임만 고친다", async () => {
+    await seedHill();
+    await assertSucceeds(nickBatch(db(OWNER), { nickname: "새이름" }, null).commit());
+  });
+  it("두 곳의 닉네임이 다르거나, 한쪽만 고치면 안 된다", async () => {
+    await seedWithSky();
+    await assertFails(nickBatch(db(OWNER), { nickname: "새이름" }, { nickname: "다른이름" }).commit());
+    await assertFails(nickBatch(db(OWNER), { nickname: "새이름" }, null).commit());
+    await assertFails(updateDoc(doc(db(OWNER), "sky", "h1"), { nickname: "새이름" }));
+    await assertFails(nickBatch(db(OWNER), { nickname: "새이름", wish: "새 소원" }, { nickname: "새이름" }).commit());
+  });
+  it("9자가 넘거나 빈칸이면 안 된다", async () => {
+    await seedWithSky();
+    await assertFails(nickBatch(db(OWNER), { nickname: "가".repeat(9) }).commit());
+    await assertFails(nickBatch(db(OWNER), { nickname: "   " }).commit());
+    await assertSucceeds(nickBatch(db(OWNER), { nickname: "가".repeat(8) }).commit());
+  });
+  it("남은 못 고치고, 해돋이를 본 뒤에는 주인도 못 고친다", async () => {
+    await seedWithSky();
+    await assertFails(nickBatch(db(FRIEND), { nickname: "내가바꿈" }).commit());
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore() as unknown as Firestore, "hills", "h1"), { sunriseSeen: true, sunriseSeenAt: new Date() });
+    });
+    await assertFails(nickBatch(db(OWNER), { nickname: "새이름" }).commit());
+  });
+});
+
+describe("모두의 소원 바뀐 시각 (updatedAt)", () => {
+  const skyData = (extra: Record<string, unknown> = {}) => ({ ownerUid: OWNER, nickname: "해달이", character: "beom", wish: "합격하기", sunriseSeenAt: serverTimestamp(), reportCount: 0, ...extra });
+  const report = (d: Firestore, uid: string, stamp: unknown) => {
+    const b = writeBatch(d);
+    b.set(doc(d, "reports", `h1_${uid}`), { targetId: "h1", kind: "hill", reporterUid: uid, createdAt: serverTimestamp() });
+    b.update(doc(d, "sky", "h1"), stamp === undefined ? { reportCount: increment(1) } : { reportCount: increment(1), updatedAt: stamp });
+    return b;
+  };
+  const edit = (d: Firestore, stamp: unknown, name = "새이름") => {
+    const b = writeBatch(d);
+    b.update(doc(d, "hills", "h1"), { nickname: name });
+    b.update(doc(d, "sky", "h1"), stamp === undefined ? { nickname: name } : { nickname: name, updatedAt: stamp });
+    return b;
+  };
+
+  it("새 앱은 올릴 때 서버 시각으로 쓰고, 예전 앱처럼 안 써도 된다. 가짜 시각은 안 된다", async () => {
+    await seedHill({ goal: 0 });
+    await assertFails(setDoc(doc(db(OWNER), "sky", "h1"), skyData({ updatedAt: new Date(2030, 0, 1) })));
+    await assertSucceeds(setDoc(doc(db(OWNER), "sky", "h1"), skyData({ updatedAt: serverTimestamp() })));
+    await env.clearFirestore();
+    await seedHill({ goal: 0 });
+    await assertSucceeds(setDoc(doc(db(OWNER), "sky", "h1"), skyData()));
+  });
+  it("신고할 때 바뀐 시각을 같이 쓸 수 있고, 예전 앱처럼 안 써도 된다", async () => {
+    await seedHill({ goal: 0 });
+    await setDoc(doc(db(OWNER), "sky", "h1"), skyData({ updatedAt: serverTimestamp() }));
+    await assertFails(report(db(FRIEND), FRIEND, new Date(2030, 0, 1)).commit());
+    await assertSucceeds(report(db(FRIEND), FRIEND, serverTimestamp()).commit());
+    await assertSucceeds(report(db(OTHER), OTHER, undefined).commit());
+  });
+  it("고칠 때 바뀐 시각을 같이 쓸 수 있고, 바뀐 시각이 있는 소원도 예전 앱으로 고칠 수 있다", async () => {
+    await seedHill({ goal: 0 });
+    await setDoc(doc(db(OWNER), "sky", "h1"), skyData({ updatedAt: serverTimestamp() }));
+    await assertFails(edit(db(OWNER), new Date(2030, 0, 1)).commit());
+    await assertSucceeds(edit(db(OWNER), serverTimestamp()).commit());
+    await assertSucceeds(edit(db(OWNER), undefined, "예전앱이름").commit());
+  });
+  it("남은 바뀐 시각만 따로 바꿀 수 없다", async () => {
+    await seedHill({ goal: 0 });
+    await setDoc(doc(db(OWNER), "sky", "h1"), skyData({ updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(db(FRIEND), "sky", "h1"), { updatedAt: serverTimestamp() }));
   });
 });
 
