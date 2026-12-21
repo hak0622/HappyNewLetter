@@ -355,7 +355,7 @@ async function shareHill(hill: Hill): Promise<void> {
   if (url) links.set(hill.id, url);
   const r = url
     ? await platform.share({
-        title: "해맞이 소원",
+        title: "해피뉴레터",
         // 응원이 오가며 바뀐 최신 상태(해돋이를 봤는지)로 문구를 만든다
         text: shareText(current?.id === hill.id ? current : hill),
         url,
@@ -660,7 +660,7 @@ async function route(): Promise<void> {
 
 /* ---------- 뒤로가기, 종료 ---------- */
 async function requestExit(): Promise<void> {
-  const ok = await confirmDialog({ title: "해맞이 소원을 나갈까요?", ok: "나가기", cancel: "더 있을래요" });
+  const ok = await confirmDialog({ title: "해피뉴레터를 나갈까요?", ok: "나가기", cancel: "더 있을래요" });
   if (!ok) return;
   journey.leave();
   await platform.close();

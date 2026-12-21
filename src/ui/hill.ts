@@ -399,7 +399,7 @@ export function showHill(
     const banner = h(
       "button",
       { class: "push-banner", type: "button" },
-      h("b", { textContent: "해맞이 소원" }),
+      h("b", { textContent: "해피뉴레터" }),
       h("span", { textContent: "새해가 밝았어요! 해돋이를 보러 가서 편지를 열어 볼까요?" }),
     );
     banner.onclick = () => {

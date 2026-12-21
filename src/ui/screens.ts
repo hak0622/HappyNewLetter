@@ -151,7 +151,7 @@ export function showWelcome(onStart: () => void, onBrowse: () => void): void {
       h(
         "header",
         { class: "welcome-head" },
-        h("p", { class: "brand", textContent: "해맞이 소원" }),
+        h("p", { class: "brand", textContent: "해피뉴레터" }),
         h("h2", { class: "title", innerHTML: "친구들의 응원 편지가<br />새해 첫 해에 도착해요" }),
       ),
       h("div", { class: "welcome-art", ariaHidden: "true" }, h("img", { src: "./assets/lobby.webp", alt: "" })),
@@ -202,7 +202,7 @@ export function showCharacterSelect(initial: CharacterId | null, onNext: (id: Ch
       h(
         "div",
         { class: "panel light" },
-        h("p", { class: "brand", textContent: "해맞이 소원" }),
+        h("p", { class: "brand", textContent: "해피뉴레터" }),
         h("h2", { class: "title", textContent: "우체통을 지킬 캐릭터를 골라 주세요" }),
         h("p", { class: "sub", textContent: "캐릭터마다 담고 있는 소원이 달라요" }),
         h("div", { class: "picks" }, ...buttons),
