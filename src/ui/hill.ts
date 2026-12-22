@@ -179,7 +179,7 @@ export function showHill(
   function renderTexts(): void {
     const n = letterCount(hill);
     const ch = getCharacter(hill.character);
-    (top.querySelector(".owner-name") as HTMLElement).textContent = owner ? "내 해돋이 우체통" : `${hill.nickname}님의 해돋이 우체통`;
+    (top.querySelector(".owner-name") as HTMLElement).textContent = owner ? "내 해돋이 우체통" : `${hill.nickname}님의 우체통`;
     const opened = !!hill.sunriseSeenAt;
     count.textContent = `${n}통`;
     const canOpenBox = owner && n > 0;
@@ -373,12 +373,26 @@ export function showHill(
 
   /** 캐릭터와 우체통이 아래 버튼에 가리지 않게 버튼 묶음 바로 위에 세운다 */
   function placeStage(): void {
+    fitTitle();
     fitScene();
     if (!el.clientHeight || !bottom.offsetHeight) return;
     stage.style.bottom = `${bottom.offsetHeight + 14}px`;
   }
 
+  /** 제목과 남은 시간이 늘 한 줄에 들어가게, 닉네임이 길면 제목 글자를 줄인다 */
+  function fitTitle(): void {
+    const row = top.querySelector(".hill-title") as HTMLElement;
+    const name = top.querySelector(".owner-name") as HTMLElement;
+    name.style.fontSize = "";
+    if (!row.clientWidth) return;
+    const room = row.clientWidth - (timer.hidden ? 0 : timer.offsetWidth + parseFloat(getComputedStyle(row).columnGap || "0"));
+    const width = name.scrollWidth;
+    if (width > room) name.style.fontSize = `${Math.floor((parseFloat(getComputedStyle(name).fontSize) * room * 10) / width) / 10}px`;
+  }
+
   renderAll();
+  // 글꼴이 늦게 오면 글자 폭이 달라진다
+  void document.fonts?.ready.then(() => el.isConnected && fitTitle());
   // 레이아웃이 잡힌 뒤 크기에 맞춰 한 번 더
   requestAnimationFrame(() => (renderLetters(), placeStage()));
   const onResize = () => (renderLetters(), placeStage());
@@ -558,7 +572,7 @@ export function showHill(
           { class: "env" },
           h("span", { class: "tape" }),
           h("img", { class: "envelope", src: `./assets/letters/${color}.webp`, alt: "", draggable: false }),
-          h("span", { class: "from" }, "From. ", h("b", { textContent: c.nickname })),
+          h("span", { class: "from" }, h("b", { textContent: c.nickname })),
           !locked && !read.has(c.id)
             ? h("span", { class: "new open-tag", textContent: "열어보기" })
             : locked && seenAt >= 0 && c.createdAt > seenAt

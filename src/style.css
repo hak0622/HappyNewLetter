@@ -2363,8 +2363,10 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px 10px;
+  gap: 8px;
+}
+.hill .owner-name {
+  white-space: nowrap;
 }
 .countdown {
   display: inline-flex;
@@ -2532,15 +2534,16 @@ button {
 
 .mail-card .from {
   position: absolute;
-  left: 9%;
+  left: 6%;
   right: 6%;
-  bottom: 13%;
-  overflow: hidden;
-  text-align: left;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: 11px;
+  bottom: 9%;
+  /* 닉네임 8글자가 잘리지 않게, 좁으면 두 줄로 */
+  text-align: center;
+  word-break: break-all;
+  line-height: 1.1;
   color: var(--ink);
+  /* 두 줄이면 봉투 장식과 겹쳐서, 글자 둘레를 밝게 */
+  text-shadow: 0 0 2px #fff, 0 0 3px #fff, 0 0 5px rgba(255, 255, 255, 0.8);
 }
 
 .mail-card .from b {
