@@ -107,6 +107,8 @@ export function showHill(
   const owner = opts.mode === "owner";
   const a = opts.actions;
   let busy = false; // 해돋이 연출 중
+  /** 연출 중에 들어온 가장 새 값 (움직임이 끊기지 않게 두었다가 끝나면 반영한다) */
+  let missed: Hill | null = null;
   /** 받은 편지함이 열려 있으면 그 안의 편지를 고쳐 그린다 (신고한 편지는 빼고, 새로 온 편지는 붙인다) */
   let refreshInbox: (removedId?: string) => void = () => {};
 
@@ -700,6 +702,14 @@ export function showHill(
           more.remove();
         })
         .catch(() => (more.textContent = "편지를 다 불러오지 못했어요. 잠시 후 다시 열어 주세요"));
+    } else if (!locked && shown.some((c) => !c.message)) {
+      // 편지 내용은 편지함을 열 때 한꺼번에 받아 둔다. 실패해도 봉투를 누르면 그 편지만 다시 읽는다
+      a.loadAll()
+        .then((full) => {
+          const text = new Map(full.cheers.map((c) => [c.id, c.message]));
+          for (const c of shown) c.message ||= text.get(c.id) ?? "";
+        })
+        .catch(() => {});
     }
   }
 
@@ -707,7 +717,11 @@ export function showHill(
     if (busy || !canSeeSunrise(hill)) return;
     busy = true;
     // 서버 기록은 연출과 함께 바로 시작한다 (연출이 끝날 때쯤이면 대개 끝나 있다)
-    const saving = a.sunriseSeen();
+    missed = null;
+    const saving = a.sunriseSeen().then((saved) => {
+      missed = null; // 저장이 끝나고 받은 값이 그 전에 들어온 것보다 새것이다
+      return saved;
+    });
     saving.catch(() => {}); // 실패는 연출이 끝난 뒤에 처리한다
     el.querySelector(".push-banner")?.remove();
     bottom.replaceChildren();
@@ -766,6 +780,9 @@ export function showHill(
     el.classList.remove("rising");
     top.classList.remove("fade");
     busy = false;
+    // 연출하는 동안 온 편지를 반영한다
+    if (missed) hill = missed;
+    missed = null;
     if (!ok) {
       // 서버에 기록하지 못했으면 해돋이 전으로 되돌려 다시 누를 수 있게 한다
       sign.hidden = false;
@@ -1079,7 +1096,10 @@ export function showHill(
 
   return {
     update(next) {
-      if (busy) return;
+      if (busy) {
+        missed = next;
+        return;
+      }
       const before = visibleCheers(hill).map((c) => c.id);
       const wasCount = letterCount(hill);
       const wasReady = canSeeSunrise(hill);

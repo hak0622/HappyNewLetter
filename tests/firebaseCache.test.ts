@@ -54,6 +54,10 @@ const calls: string[] = [];
 let offline = 0;
 /** 쓰기(commit)를 부를 때마다 앞에서부터 하나씩 쓴다. 비면 성공 */
 let commits: (() => Promise<void>)[] = [];
+/** 묶음 쓰기에서 고친 내용 */
+const updates: { path: string; data: unknown }[] = [];
+/** 서버에 있는 편지 내용 (편지 id → 내용) */
+let serverMsgs: Record<string, string> = {};
 /** 서버 문서 하나 읽기의 답 (없으면 없는 문서) */
 let serverDocs: Record<string, Record<string, unknown>> = {};
 const subs: { ref: { kind: string; path: string }; next: (s: unknown) => void; err: (e: unknown) => void }[] = [];
@@ -107,6 +111,12 @@ vi.mock("firebase/firestore", () => ({
       const after = w ? (w[2] as Ts).ms : -1;
       return { docs: serverCheers.filter((d) => d.at > after).map(snapOf) };
     }
+    if (q.path.endsWith("/messages")) {
+      const ids = w![2] as string[];
+      calls.push(`messages:${ids.length}`);
+      const found = ids.filter((id) => id in serverMsgs).map((id) => ({ id, data: () => ({ message: serverMsgs[id] }) }));
+      return { forEach: (f: (d: unknown) => void) => found.forEach(f) };
+    }
     throw new Error("모르는 읽기 " + q.path);
   },
   getDocsFromCache: async () => {
@@ -121,7 +131,7 @@ vi.mock("firebase/firestore", () => ({
     subs.push({ ref, next, err });
     return () => {};
   },
-  writeBatch: () => ({ set() {}, update() {}, delete() {}, commit: () => commits.shift()?.() ?? Promise.resolve() }),
+  writeBatch: () => ({ set() {}, update: (ref: { path: string }, data: unknown) => void updates.push({ path: ref.path, data }), delete() {}, commit: () => commits.shift()?.() ?? Promise.resolve() }),
   increment: (n: number) => n,
   serverTimestamp: () => null,
 }));
@@ -135,6 +145,8 @@ describe("서버 읽기 캐시", () => {
     calls.length = 0;
     offline = 0;
     commits = [];
+    updates.length = 0;
+    serverMsgs = {};
     serverDocs = {};
     now = 1_000_000;
     vi.spyOn(Date, "now").mockImplementation(() => now);
@@ -302,6 +314,47 @@ describe("서버 읽기 캐시", () => {
     await a.create({ ownerKey: "me", nickname: "n", character: "dal", wish: "w", goal: 0 });
     skyDocs.push({ id: "mine", at: 9000 });
     expect((await a.listSky())[0].id).toBe("mine");
+  });
+
+  it("우체통 만들기가 시간 초과된 뒤 소원을 고쳐 다시 눌러도, 새로 만들지 않고 앞서 만든 것을 고친다", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const a = make();
+      vi.spyOn(a, "get").mockResolvedValue({ ...HILL, ownerKey: "me" } as never);
+      const input = { ownerKey: "me", nickname: "나", character: "dal", wish: "처음 소원", goal: 0 } as const;
+      let arrive = () => {};
+      commits = [() => new Promise<void>((r) => (arrive = r))];
+      const first = a.create(input);
+      first.catch(() => {});
+      await vi.advanceTimersByTimeAsync(13_000);
+      await expect(first).rejects.toThrow("인터넷 연결이 불안정해요");
+      arrive();
+      const made = await a.create({ ...input, wish: "고친 소원" });
+      expect(made.wish).toBe("고친 소원");
+      expect(updates.map((u) => u.data)).toEqual([{ wish: "고친 소원" }]);
+      // 다 끝난 뒤의 "새 소원 빌기"는 고치지 않고 새로 만든다
+      await a.create({ ...input, wish: "새 소원" });
+      expect(updates).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("편지 내용은 우체통을 열 때는 읽지 않고, 편지함을 열 때 한 번만 읽는다", async () => {
+    subs.length = 0;
+    serverMsgs = { c1: "힘내", c2: "복 많이 받아" };
+    const a = make();
+    const got = a.get("h");
+    const cheers = [{ id: "c1", at: 1 }, { id: "c2", at: 2 }].map(snapOf);
+    const data = { ownerUid: "me", nickname: "n", character: "dal", wish: "w", goal: 0, createdAt: new Ts(1), sunriseSeen: true, sunriseSeenAt: new Ts(2), cheerCount: 2 };
+    subs[0].next({ id: "h", exists: () => true, metadata: {}, data: () => data });
+    subs[1].next({ docs: cheers, size: 2 });
+    subs[2].next({ id: "me", exists: () => false });
+    expect((await got)!.cheers.map((c) => c.message)).toEqual(["", ""]);
+    expect(calls).toEqual([]);
+    expect((await a.getAll("h")).cheers.map((c) => c.message)).toEqual(["힘내", "복 많이 받아"]);
+    await a.getAll("h");
+    expect(calls).toEqual(["messages:2"]);
   });
 
   it("편지 보내기가 시간 초과된 뒤 다시 누르면, 새로 쓰지 않고 앞서 보낸 편지를 기다린다", async () => {

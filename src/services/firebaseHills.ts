@@ -43,6 +43,7 @@ import { GOAL_OPTIONS, NEW_YEAR, RECENT_CHEERS, hasCheered, type Cheer, type Goa
  *  - 언덕 하나에 실시간 구독 하나만 두고, get/watch/응원/해돋이가 모두 그 구독의 최신 값을 같이 쓴다
  *  - 편지 수에 제한이 없어서, 구독은 최근 응원 RECENT_CHEERS통과 내가 단 응원만 읽는다 (개수는 cheerCount).
  *    전체 목록은 "보낸 사람 보기"처럼 필요할 때만 getAll로 읽는다
+ *  - 응원 메시지는 우체통 화면이 아니라 편지함을 열 때(getAll) 읽는다
  *  - 응원 메시지는 한 통씩 묻지 않고 30통씩 묶어서 한 번에 읽는다
  *  - 응원 메시지는 한 번 읽으면 기억해 두고, 새로 생긴 것만 읽는다 (메시지는 바뀌지 않는다)
  *  - 모두의 소원 목록과 같은 소원 개수는 이 기기에 저장해 두고, 앱을 다시 켜도 다시 쓴다
@@ -150,7 +151,6 @@ interface Live {
   /** 우체통이 서버에서 지워졌거나 숨겨졌을 때 */
   gone: Set<() => void>;
   waiters: { resolve: (h: Hill | null) => void; reject: (e: unknown) => void }[];
-  seq: number;
   stop: () => void;
   timer?: ReturnType<typeof setTimeout>;
 }
@@ -254,21 +254,17 @@ export class FirebaseHillStore implements HillStore {
     return message;
   }
 
-  /** 구독의 최신 값으로 언덕을 만든다 (메시지는 필요한 것만 새로 읽는다) */
-  private async build(live: Live): Promise<Hill | null> {
+  /** 구독의 최신 값으로 언덕을 만든다. 편지 내용은 이미 읽은 것만 넣는다 (편지함을 열 때 getAll이 읽는다) */
+  private build(live: Live): Hill | null {
     const hs = live.hillSnap!;
     if (!hs.exists()) return null;
     const docs: DocumentSnapshot<DocumentData>[] = [...live.cheerSnap!.docs, live.mineSnap!];
-    const d = hs.data();
-    const messages = await this.readMessages(hs.id, d.ownerUid, !!d.sunriseSeen, docs.filter((c) => c.exists()).map((c) => c.id));
-    return this.toHill(hs, this.toCheers(docs, messages));
+    return this.toHill(hs, this.toCheers(docs, this.messages.get(hs.id) ?? new Map()));
   }
 
   private async refresh(live: Live): Promise<Hill | null> {
     if (!live.hillSnap || !live.cheerSnap || !live.mineSnap) return live.hill ?? null;
-    const mine = ++live.seq;
-    const hill = await this.build(live);
-    if (mine !== live.seq) return hill; // 그사이 더 새 값이 왔다
+    const hill = this.build(live);
     live.hill = hill;
     for (const w of live.waiters.splice(0)) w.resolve(hill);
     if (hill) for (const cb of live.listeners) cb(hill);
@@ -310,7 +306,7 @@ export class FirebaseHillStore implements HillStore {
       clearTimeout(found.timer);
       return found;
     }
-    const live: Live = { listeners: new Set(), gone: new Set(), waiters: [], seq: 0, stop: () => {} };
+    const live: Live = { listeners: new Set(), gone: new Set(), waiters: [], stop: () => {} };
     this.live.set(hillId, live);
     const update = () => void this.refresh(live).catch((e) => this.fail(hillId, live, e));
     const off1 = onSnapshot(
@@ -387,9 +383,12 @@ export class FirebaseHillStore implements HillStore {
   async getAll(hillId: string): Promise<Hill> {
     const hill = await this.get(hillId);
     if (!hill) throw new Error("우체통을 찾을 수 없어요");
-    // 최근 목록에 다 들어 있으면 더 읽지 않는다
+    // 최근 목록에 다 들어 있으면 편지 내용만 읽는다
     const recent = this.live.get(hillId)?.cheerSnap;
-    if (recent && recent.size < RECENT_CHEERS) return hill;
+    if (recent && recent.size < RECENT_CHEERS) {
+      const messages = await this.readMessages(hillId, hill.ownerKey, !!hill.sunriseSeenAt, hill.cheers.map((c) => c.id));
+      return { ...hill, cheers: hill.cheers.map((c) => ({ ...c, message: messages.get(c.id) ?? c.message })) };
+    }
     const cheers = collection(this.db, "hills", hillId, "cheers");
     const readAll = async () => {
       const snap = await readDocs(cheers);
@@ -449,15 +448,19 @@ export class FirebaseHillStore implements HillStore {
   }
 
   /** 시간 초과로 "실패"라고 알린 언덕 만들기. 쓰기는 기기에 남아 인터넷이 돌아오면 보내진다 */
-  private pendingCreate: { key: string; id: string; done: Promise<void> } | null = null;
+  private pendingCreate: { input: Pick<Hill, "nickname" | "character" | "wish" | "goal">; id: string; done: Promise<void> } | null = null;
 
   async create(input: Omit<Hill, "id" | "createdAt" | "cheers">): Promise<Hill> {
-    const key = JSON.stringify([input.nickname, input.character, input.wish, input.goal]);
     const made = (id: string): Hill => ({ ...input, ownerKey: this.uid(), id, createdAt: Date.now(), cheers: [] });
-    // 같은 내용으로 다시 누르면 새로 쓰지 않고 앞서 보낸 쓰기를 기다린다 (안 그러면 언덕이 두 개 생긴다)
+    // 다시 누르면 새로 쓰지 않고 앞서 보낸 쓰기를 기다린다 (안 그러면 언덕이 두 개 생긴다).
+    // 그사이 닉네임·소원을 고쳤으면 먼저 만들어진 언덕을 고친다. 캐릭터는 규칙상 못 바꾸므로 바꿨을 때만 새로 만든다
     const pending = this.pendingCreate;
-    if (pending?.key === key) {
+    if (pending && pending.input.character === input.character && pending.input.goal === input.goal) {
       await withTimeout(pending.done, GET_TIMEOUT_MS);
+      const patch: HillEdit = {};
+      if (pending.input.nickname !== input.nickname) patch.nickname = input.nickname;
+      if (pending.input.wish !== input.wish) patch.wish = input.wish;
+      if (Object.keys(patch).length) await this.editHill(pending.id, patch);
       this.pendingCreate = null;
       this.skyStale ??= "new";
       return made(pending.id);
@@ -483,7 +486,7 @@ export class FirebaseHillStore implements HillStore {
     batch.set(this.keyRef(ref.id), { secret, by: this.uid() });
     // 인터넷이 끊겨 있으면 쓰기가 끝나지 않고 기다리기만 한다 → 정해진 시간 안에 답이 없으면 실패로 본다
     const done = batch.commit();
-    this.pendingCreate = { key, id: ref.id, done };
+    this.pendingCreate = { input, id: ref.id, done };
     // 서버가 거절했으면 기다릴 쓰기가 없다 → 다음에 누르면 새로 쓴다
     done.catch(() => {
       if (this.pendingCreate?.id === ref.id) this.pendingCreate = null;
